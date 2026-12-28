@@ -1082,9 +1082,10 @@ const meshFor = key => { const g = geometry(key); return meshCache[key] || (mesh
 const S = { fast: false, target: null, pinned: false, lostAt: 0 };
 let sims = [];
 
+// The seed goes through rng(): hash() alone is nearly the same for ids that differ only in the last digit
 function newAircraft(id, key) {
   return { id, key, P: [0, 5000, 1000], hdg: 0, pitch: 0, roll: 0, alt: 0, gs: 0, vr: 0, fade: 0, land: 0, nose: 0, gone: false,
-    seed: hash(id), driftS: 1 + (hash(id + 's') - 0.5) * 0.05, driftB: 1 + (hash(id + 'b') - 0.5) * 0.12, trail: [], trailAt: 0 };
+    seed: rng(hash(id) * 4294967296)(), trail: [], trailAt: 0 };
 }
 const sag = d2 => REFRACTION * d2 / (2 * EARTH_R);
 const altToZ = ft => ft * FT - TOWER.eye;
@@ -1292,8 +1293,10 @@ function placeLamps(ac, now) {
   const F = [Math.sin(h) * Math.cos(p), Math.cos(h) * Math.cos(p), Math.sin(p)], r0 = [Math.cos(h), -Math.sin(h), 0], u0 = cross(r0, F);
   const R = lin(r0, Math.cos(b), u0, -Math.sin(b)), U = lin(u0, Math.cos(b), r0, Math.sin(b));
   ac.axes = [F, R, U];
-  const ts = now * ac.driftS + ac.seed * 9000, tb = now * ac.driftB + ac.seed * 7000;
-  const wing = envelope(cfg.wingtip, ts), tail = envelope(cfg.tail, ts), bcn = envelope(cfg.beacon, tb);
+  // One clock for all lights of an aircraft: measured cycles as they are, and delayMs counts from the strobes.
+  // Only the start differs between aircraft. /lights has a "drift apart" switch instead.
+  const t = now + ac.seed * 9000;
+  const wing = envelope(cfg.wingtip, t), tail = envelope(cfg.tail, t), bcn = envelope(cfg.beacon, t);
   const skin = [];
   const lamp = (x, y, z, color, cd, pattern, spike = 1) => {
     if (cd * ac.fade < 0.01) return;
