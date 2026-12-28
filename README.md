@@ -1,12 +1,12 @@
 # Tower view
 
-The view from the Loorenkopf tower near Zurich, from dusk to night, with simulated aircraft on their way to and from the airport. No real flight data is used.
+The view from the Loorenkopf tower near Zurich, by day, at dusk and at night, with simulated aircraft on their way to and from the airport. No real flight data is used.
 
 A static page: `public/` is served as it is by Cloudflare Workers static assets, without any Worker code.
 
 ```bash
 npm ci                           # once: installs the locked wrangler version
-npx wrangler dev --port 8790     # try it on http://localhost:8790 (?sun=-14 shows night, ?sun=-4 dusk)
+npx wrangler dev --port 8790     # try it on http://localhost:8790 (?sun=-14 shows night, ?sun=-4 dusk, ?sun=42 day)
 node --test test/                # spacing of the aircraft, missing files
 npx wrangler deploy              # goes live
 ```
@@ -23,7 +23,7 @@ npx wrangler deploy              # goes live
 
 **To do before announcing the site:** remove `X-Robots-Tag` from `public/_headers`, and make this repo public. The page links here for the GPL sources of the models, and until then the link leads nowhere.
 
-New pictures: add the new dated folder, then replace `manifest.json`. Files in dated folders are cached for a year, so never change one in place.
+New pictures: add the new dated folder, then replace `manifest.json`. Files in dated folders are cached for a year, so never change one in place. The day pictures were added later and lie in a folder of their own.
 
 ## Sources and licences
 

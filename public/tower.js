@@ -15,6 +15,7 @@ const SOURCES = {
 // ---------------------------------------------------------------------------
 const TOWER = { lat: 47.369759, lon: 8.598976, eye: 726.6 };
 const PICTURE_LIGHT = { sunAz: 298, sunEl: 4, hazeKm: { dusk: 30, night: 40 }, hazeLight: { dusk: [0.58, 0.68, 0.92], night: [0.7, 0.7, 0.7] } };
+const DAY_LIGHT = { sunAz: 125, sunEl: 42, hazeKm: 45, hazeLight: [0.8, 0.88, 1] };
 const LAKES = { greifensee: 435.2, zurich: 405.7 };   // surface, metres above sea level, measured in the distance image
 const THR34 = { lat: 47.4455, lon: 8.5565 }, THR16 = { lat: 47.4757, lon: 8.5361 };
 const THR28 = { lat: 47.4568, lon: 8.5707 };
@@ -338,9 +339,15 @@ if (!gl) document.getElementById('nogl').hidden = false;
 // The sky behind the pictures. Evening: horizon colours measured from the haze
 // in the dusk picture, the rest shaped like a scattering model for a sun 4 deg
 // up. Night: the sky the night picture was lit with (world() in
-// tower/blender_render.py), darker overhead so that stars show.
+// tower/blender_render.py), darker overhead so that stars show. Day: fitted to the
+// rendered day sky, mostly within 10%.
 const GLSL_SKY = `
-uniform vec3 uSun, uMoon, uHazeLight; uniform float uNight, uGlow, uMoonK;
+uniform vec3 uSun, uMoon, uHazeLight; uniform float uNight, uGlow, uMoonK, uDay;
+vec3 daySky(vec3 d){
+  float e=degrees(asin(clamp(d.z,0.,1.))), g=degrees(acos(clamp(dot(normalize(vec3(d.xy,max(d.z,0.))),uSun),-1.,1.)));
+  vec3 c=vec3(.965,.979,.859)/(1.+pow(vec3(e)/vec3(4.955,8.983,17.045),vec3(1.471,1.620,2.019)))+vec3(.038,.088,.215);
+  return c*(1.+vec3(5.015,2.005,.632)*exp(-g/vec3(5.045,4.102,2.856))+vec3(3.31,2.333,1.645)*exp(-g/vec3(19.98,21.94,24.17)));
+}
 vec3 duskSky(vec3 d){
   float e=degrees(asin(clamp(d.z,0.,1.)));
   vec2 h=normalize(d.xy+1e-6), sh=normalize(uSun.xy+1e-6);
@@ -356,6 +363,7 @@ vec3 nightSky(vec3 d){
   return mix(vec3(.10,.15,.28),vec3(.62,.46,.33),low*side)*.2*vec3(.80,.92,1.15)*mix(.42,1.,low);
 }
 vec3 skyColor(vec3 d){
+  if(uDay>.5) return daySky(d);
   vec3 c=exp(mix(log(duskSky(d)),log(nightSky(d)),uNight));
   float toSun=.5+.5*dot(normalize(d.xy+1e-6),normalize(uSun.xy+1e-6)), e=max(d.z,0.);
   c+=uGlow*(vec3(.42,.17,.05)*pow(toSun,5.)*exp(-e*9.)+vec3(.02,.035,.08)*exp(-e*2.));
@@ -429,7 +437,7 @@ void main(){
   vec3 d=normalize(uF+uR*vP.x*uTan.x+uU*vP.y*uTan.y);
   vec3 c=skyColor(d)+milkyWay(d);
   float sd=degrees(acos(clamp(dot(d,uSun),-1.,1.)));
-  c+=(1.-uNight)*(vec3(60.,36.,15.)*smoothstep(.29,.25,sd)+vec3(5.,3.,1.1)*exp(-sd/.8));
+  c+=(1.-uNight)*mix(vec3(1.),vec3(1.,1.5,3.),uDay)*(vec3(60.,36.,15.)*smoothstep(.29,.25,sd)+vec3(5.,3.,1.1)*exp(-sd/.8));
   float md=degrees(acos(clamp(dot(d,uMoon),-1.,1.)));
   if(md<.32 && uMoonK>0.){
     vec3 mx=normalize(cross(uMoon,vec3(0.,0.,1.))), my=cross(mx,uMoon);
@@ -565,7 +573,8 @@ void main(){
   float up=dot(n,uUpB)*.5+.5;
   // Light from the sky above and the land below, as bright as in the pictures; then the low sun and the moon
   vec3 e=exp(mix(log(mix(vec3(.13,.14,.10),vec3(.30,.40,.60),up)),log(mix(vec3(.026,.024,.020),vec3(.026,.034,.050),up)),uNight));
-  e+=uSunK*vec3(1.9,1.15,.52)*max(dot(n,uSunB),0.);
+  e=mix(e,mix(vec3(.25,.30,.15),vec3(.35,.50,.75),up),uDay);
+  e+=uSunK*mix(vec3(1.9,1.15,.52),vec3(1.9,1.75,1.5),uDay)*max(dot(n,uSunB),0.);
   e+=uMoonK*uNight*vec3(.030,.034,.042)*max(dot(n,uMoonB),0.);
   // The aircraft's own lamps on its skin
   for(int i=0;i<8;i++){ vec3 L=uLP[i]-vB; float d2=dot(L,L)+.4; e+=uLC[i]*(max(dot(n,L*inversesqrt(d2)),0.)+.04)/d2; }
@@ -670,10 +679,10 @@ function instanced(name, buf, fields, each = 1) {
 // Every size and name comes from there; the final render is four times as wide.
 // ---------------------------------------------------------------------------
 const GUTTER = 8;               // each tile carries a strip of its neighbours, so filtering leaves no seams
-const land = { state: 'loading', pic: null, dusk: null, dark: null, has: {}, dist: null, far: null, water: null, dw: 0, dh: 0, skyline: null, lamps: null, glints: null };
+const land = { state: 'loading', pic: null, day: null, dusk: null, dark: null, has: {}, dist: null, far: null, water: null, dw: 0, dh: 0, skyline: null, lamps: null, glints: null };
 
 function emptyLand() {
-  Object.assign(land, { state: 'loading', has: {}, far: null, skyline: null, lamps: null, glints: null });
+  Object.assign(land, { state: 'loading', day: null, has: {}, far: null, skyline: null, lamps: null, glints: null });
   const blank = new Uint8Array(4);
   for (const k of ['dusk', 'dark']) { land[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land[k]); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank); }
   land.dist = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, land.dist); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank);
@@ -766,7 +775,7 @@ async function loadLand() {
   try {
     const m = await asset('manifest.json', 'json', 'no-cache');
     if (m.version !== 1) throw new Error('unknown manifest version ' + m.version);
-    land.pic = m.picture;
+    land.pic = m.picture; land.dayFiles = m.day;
     if (m.credits && m.credits.length) {
       const osm = s => /openstreetmap/i.test(s) ? `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(s)}</a>` : esc(s);
       $('mapCredit').innerHTML = m.credits.map(osm).join(', ');
@@ -778,8 +787,17 @@ async function loadLand() {
     await loadLamps(m.lamps);
     await loadTiles(order[1], names[order[1]], m.picture);
     land.state = 'complete';
+    if (dayOn()) await loadDay();                // chosen early, or the graphics card was reset
   } catch (e) { console.error('Landscape:', e); if (land.state === 'loading') land.state = 'failed'; }
 }
+// The day picture is only fetched when it is asked for
+async function loadDay() {
+  if (land.has.day) return;
+  try { await loadTiles('day', land.dayFiles, land.pic); }
+  catch (e) { console.error('Day picture:', e); if (dayOn()) setSun(null); return; }
+  skyState(performance.now(), true); dropExposure();
+}
+const dayOn = () => forcedSun === DAY_LIGHT.sunEl, daylight = () => dayOn() && !!land.has.day;
 const landDrawn = () => land.state === 'ready' || land.state === 'complete';
 function landUniforms(u) {
   gl.uniform1i(u.uDusk, 1); gl.uniform1i(u.uDark, 2); gl.uniform1i(u.uDist, 3);
@@ -787,10 +805,10 @@ function landUniforms(u) {
   const p = land.pic;
   gl.uniform4f(u.uPic, p.width, p.height, p.top_deg, p.bottom_deg); gl.uniform1f(u.uLeft, p.left_edge_azimuth_deg);
   gl.uniform3f(u.uTile, p.width / p.tile_width, p.tile_width, GUTTER); gl.uniform2f(u.uDistSize, land.dw, land.dh);
-  gl.uniform1f(u.uPicMix, !land.has.dark ? 0 : !land.has.dusk ? 1 : night);
+  gl.uniform1f(u.uPicMix, daylight() || !land.has.dark ? 0 : !land.has.dusk ? 1 : night);
 }
 function bindLand() {
-  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land.dusk);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, daylight() ? land.day : land.dusk);   // by day in place of the evening one
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land.dark);
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, land.dist);
   gl.activeTexture(gl.TEXTURE0);
@@ -1359,23 +1377,25 @@ function addBeam(ac, o, ax, k, color) {
 const FAINT = (() => { const r = rng(1234), t = 'bbwwyyor'; return Array.from({ length: 900 }, () => ({ ra: r() * 24, dec: Math.asin(2 * r() - 1) / DEG, mag: 7.6 - 3.2 * Math.pow(r(), 2.2), tint: t[Math.floor(r() * 8)] })); })();
 
 let astro = null, astroAt = -1e9, night = 0, lampsOn = 0;
-// Height of the sun in degrees, or null for the real one. Set by the Now, Dusk and Night buttons or by ?sun=-12
+// Height of the sun in degrees, or null for the real one. Set by the Now, Day, Dusk and Night buttons or by ?sun=-12
 let forcedSun = (v => v === null || !Number.isFinite(+v) ? null : +v)(new URLSearchParams(location.search).get('sun'));
 function skyState(now, force) {
   if (now - astroAt < 5000 && !force) return;
   astroAt = now; astro = almanac(Date.now());
-  const alt = forcedSun ?? Math.asin(clamp(astro.sun[2], -1, 1)) / DEG;
+  const day = daylight(), alt = forcedSun ?? Math.asin(clamp(astro.sun[2], -1, 1)) / DEG;
   night = smooth(2, 10, -alt);              // 0 evening picture, 1 night picture
   astro.glow = smooth(0, 5, -alt) * (1 - smooth(8, 16, -alt));
   lampsOn = smooth(1, 5.5, -alt);
   // The light in the pictures comes from one direction, so the sun sets there whatever the season
   astro.sunDir = azEl(PICTURE_LIGHT.sunAz, Math.min(PICTURE_LIGHT.sunEl, alt));
   // The evening picture keeps its sunlight until it fades into the night one, and so do the aircraft
-  astro.meshSun = azEl(PICTURE_LIGHT.sunAz, PICTURE_LIGHT.sunEl); astro.sunK = Math.pow(1 - night, 3);
+  astro.meshSun = azEl(PICTURE_LIGHT.sunAz, PICTURE_LIGHT.sunEl);
+  if (day) astro.sunDir = astro.meshSun = azEl(DAY_LIGHT.sunAz, DAY_LIGHT.sunEl);
+  astro.sunK = Math.pow(1 - night, 3);
   astro.stars = STARS.concat(FAINT).map(s => ({ d: eqToDir(s.ra * 15, s.dec, astro.lst), lux: 2.54e-6 * Math.pow(10, -0.4 * s.mag), c: TINT[s.tint], seed: s.ra * 7 }));
   for (const p of astro.planets) astro.stars.push({ d: p.d, lux: 2.54e-6 * Math.pow(10, -0.4 * p.mag), c: TINT[PLANET_TINT[p.name]], seed: 0, steady: true });
   astro.galN = eqToDir(192.86, 27.13, astro.lst); astro.galC = eqToDir(266.4, -28.94, astro.lst);
-  astro.moonK = smooth(-1, 6, Math.asin(astro.moon[2]) / DEG) * astro.phase;
+  astro.moonK = day ? 0 : smooth(-1, 6, Math.asin(astro.moon[2]) / DEG) * astro.phase;
   astro.starK = smooth(4, 12, -alt) * (1 - 0.35 * astro.moonK) * 0.85;
 }
 
@@ -1383,7 +1403,8 @@ function skyUniforms(u) {
   const { dusk, night: dark } = PICTURE_LIGHT.hazeLight;
   gl.uniform3fv(u.uSun, astro.sunDir); gl.uniform3fv(u.uMoon, astro.moon);
   gl.uniform1f(u.uNight, night); gl.uniform1f(u.uGlow, astro.glow); gl.uniform1f(u.uMoonK, astro.moonK);
-  gl.uniform3fv(u.uHazeLight, dusk.map((v, i) => mix(v, dark[i], night)));
+  gl.uniform1f(u.uDay, daylight() ? 1 : 0);
+  gl.uniform3fv(u.uHazeLight, daylight() ? DAY_LIGHT.hazeLight : dusk.map((v, i) => mix(v, dark[i], night)));
 }
 function camUniforms(u) {
   gl.uniform3fv(u.uF, cam.f); gl.uniform3fv(u.uR, cam.r); gl.uniform3fv(u.uU, cam.u); gl.uniform2f(u.uTan, view.tanX, view.tanY);
@@ -1431,7 +1452,7 @@ function draw(now) {
   if (w < h) { const k = Math.min(1.35, Math.sqrt(h / w)); view.tanX *= k; view.tanY *= k; }
   zoomGain = clamp(52 / cam.fov, 1, 5);
   skyState(now);
-  airK = 1 / (1000 * mix(PICTURE_LIGHT.hazeKm.dusk, PICTURE_LIGHT.hazeKm.night, night));
+  airK = 1 / (1000 * (daylight() ? DAY_LIGHT.hazeKm : mix(PICTURE_LIGHT.hazeKm.dusk, PICTURE_LIGHT.hazeKm.night, night)));
   gl.bindFramebuffer(gl.FRAMEBUFFER, target.ms); gl.viewport(0, 0, w, h);
   gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
   bindLand();
@@ -1459,7 +1480,7 @@ function draw(now) {
 
   // Far to near: each airframe hides what is behind it, then its lamps go on top.
   // In evening light the eye is less sensitive, so lamps look weaker.
-  dim = mix(0.4, 1, night);
+  dim = daylight() ? 0.15 : mix(0.4, 1, night);
   beamVerts = [];
   for (const ac of visible().sort((a, b) => len(b.P) - len(a.P))) {
     const skin = placeLamps(ac, now), n = lightN; lightN = 0;
@@ -1561,7 +1582,7 @@ function drawNames() {
   const tag = (d, name, color) => { const p = at(d); if (p) { octx.fillStyle = color; octx.fillText(name, p[0] + 10, p[1] + 4); } };
   if (dark) STARS.forEach((s, i) => { if (STAR_NAMES[s.ra]) tag(astro.stars[i].d, STAR_NAMES[s.ra], 'rgba(163,182,192,0.8)'); });
   if (dark) for (const p of astro.planets) tag(p.d, p.name, '#ffdca8');
-  tag(astro.moon, 'Moon', '#ffdca8');
+  if (!daylight()) tag(astro.moon, 'Moon', '#ffdca8');
   octx.shadowBlur = 0; octx.textAlign = 'center';
 }
 function drawLabels(tgt) {
@@ -1666,6 +1687,7 @@ function setSun(height) {
   forcedSun = height;
   for (const b of timeButtons) b.setAttribute('aria-pressed', String(sunOf(b) === height));
   skyState(performance.now(), true); dropExposure();
+  if (dayOn() && land.state === 'complete') loadDay();   // before that, loadLand() does it at its end
 }
 $('times').onclick = e => { const b = e.target.closest('button'); if (b) setSun(sunOf(b)); };
 setSun(forcedSun);
@@ -1739,7 +1761,7 @@ function pan(dx, dy) {
 }
 const KEYS = {
   ArrowLeft: () => pan(-1, 0), ArrowRight: () => pan(1, 0), ArrowUp: () => pan(0, 1), ArrowDown: () => pan(0, -1), '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8),
-  f: () => $('followBtn').click(), n: () => setNames(!namesOn), t: () => setStreetLamps(!streetLamps), w: () => setWaves(!waves), l: () => setExposure(!expo.on), m: () => setSound(!audio.on), s: () => { snap = true; },
+  f: () => $('followBtn').click(), n: () => setNames(!namesOn), d: () => setSun(dayOn() ? null : DAY_LIGHT.sunEl), t: () => setStreetLamps(!streetLamps), w: () => setWaves(!waves), l: () => setExposure(!expo.on), m: () => setSound(!audio.on), s: () => { snap = true; },
 };
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest && e.target.closest('input, select')) return;
@@ -1769,7 +1791,7 @@ function lakeInView() {
 }
 // The warning light in steps, so that each flash takes a handful of pictures (see the lamps shader)
 const flashStep = now => lampsOn > 0 && onScreen(azEl(TV_MAST.az, TV_MAST.el).map(v => v * TV_MAST.d)) ? Math.round(4 * smooth(-0.3, 0.3, Math.sin(now / 2500 * 2 * Math.PI))) : 0;
-const stillKey = now => [flashStep(now), land.state, modelsLoaded, streetLamps, waves, night, lampsOn, canvas.clientWidth, canvas.clientHeight].join();
+const stillKey = now => [flashStep(now), land.state, modelsLoaded, streetLamps, waves, daylight(), night, lampsOn, canvas.clientWidth, canvas.clientHeight].join();
 // Can any part of it be seen? Its middle may already be behind a hill, or past the edge of the screen
 function partlyVisible(ac) {
   const g = geometry(ac.key), d = len(ac.P), size = Math.max(g.L, g.span);

@@ -34,7 +34,7 @@ test('aircraft stay 3 nm or 1,000 ft apart', () => {
 
 test('every file named in the manifest and the settings is there', () => {
   const m = json('pictures/manifest.json'), types = json('settings/aircraft.json').types;
-  for (const f of [...m.dusk, ...m.night, m.distance.file, m.lamps]) assert.ok(existsSync(at('pictures/' + f)), f);
+  for (const f of [...m.day, ...m.dusk, ...m.night, m.distance.file, m.lamps]) assert.ok(existsSync(at('pictures/' + f)), f);
   for (const t of Object.values(types)) if (t.model) assert.ok(existsSync(at(`models/${t.model}.glb`)), t.model);
 });
 

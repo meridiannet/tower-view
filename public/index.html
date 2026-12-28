@@ -111,7 +111,8 @@
     button, select { padding: 0 11px; }
     .top { gap: 8px; padding-bottom: 24px; }
     .top b { font-size: 16px; }
-    #times { margin-left: auto; }
+    #times { margin-left: auto; gap: 4px; }
+    #times button { padding: 0 6px; }   /* so that all four fit next to the title */
     #flights { order: 1; width: 100%; max-width: 420px; }
     #simType { width: 112px; }
     #simRoute { flex: 1; min-width: 0; }
@@ -152,6 +153,7 @@
   </div>
   <div class="group" id="times" role="group" aria-label="Time of day">
     <button type="button" data-sun="" aria-pressed="false" title="The real sun over Zurich. By day the view stays at dusk">Now</button>
+    <button type="button" data-sun="42" aria-pressed="false" title="A sunny morning (D)">Day</button>
     <button type="button" data-sun="-4" aria-pressed="false">Dusk</button>
     <button type="button" data-sun="-14" aria-pressed="false">Night</button>
   </div>
