@@ -8,7 +8,7 @@ const at = f => new URL('../public/' + f, import.meta.url), json = f => JSON.par
 
 // The page's own script, with a page that does nothing and no graphics
 function page() {
-  const nothing = new Proxy(function () {}, { get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === 'getContext' ? id => id === '2d' ? nothing : null : nothing, set: () => true, apply: () => nothing, construct: () => nothing });
+  const nothing = new Proxy(function () {}, { get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? () => [][Symbol.iterator]() : k === 'getContext' ? id => id === '2d' ? nothing : null : nothing, set: () => true, apply: () => nothing, construct: () => nothing });
   const ctx = vm.createContext({ document: nothing, window: nothing, location: { search: '' }, matchMedia: () => ({ matches: false }), addEventListener() {}, requestAnimationFrame() {}, performance, console, URLSearchParams });
   vm.runInContext(readFileSync(at('tower.js'), 'utf8'), ctx);
   return code => vm.runInContext(code, ctx);

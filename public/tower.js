@@ -1356,7 +1356,7 @@ function addBeam(ac, o, ax, k, color) {
 const FAINT = (() => { const r = rng(1234), t = 'bbwwyyor'; return Array.from({ length: 900 }, () => ({ ra: r() * 24, dec: Math.asin(2 * r() - 1) / DEG, mag: 7.6 - 3.2 * Math.pow(r(), 2.2), tint: t[Math.floor(r() * 8)] })); })();
 
 let astro = null, astroAt = -1e9, night = 0, lampsOn = 0;
-// ?sun=-12 shows the view as if the sun stood 12 deg below the horizon
+// Height of the sun in degrees, or null for the real one. Set by the Now, Dusk and Night buttons or by ?sun=-12
 let forcedSun = (v => v === null || !Number.isFinite(+v) ? null : +v)(new URLSearchParams(location.search).get('sun'));
 function skyState(now, force) {
   if (now - astroAt < 5000 && !force) return;
@@ -1656,6 +1656,16 @@ $('simType').innerHTML = SIM_KEYS.map(k => `<option value="${k}">${SHAPES[k][1]}
 $('simRoute').innerHTML = Object.entries(ROUTES).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('');
 $('simAdd').onclick = () => follow(addFlight($('simType').value, $('simRoute').value).id);
 $('simFast').onclick = () => { S.fast = !S.fast; pressed('simFast', S.fast); };
+
+// ---------- Time of day ----------
+const timeButtons = [...document.querySelectorAll('#times button')], sunOf = b => b.dataset.sun === '' ? null : +b.dataset.sun;
+function setSun(height) {
+  forcedSun = height;
+  for (const b of timeButtons) b.setAttribute('aria-pressed', String(sunOf(b) === height));
+  skyState(performance.now(), true); dropExposure();
+}
+$('times').onclick = e => { const b = e.target.closest('button'); if (b) setSun(sunOf(b)); };
+setSun(forcedSun);
 
 // ---------- View options ----------
 function setNames(on) { namesOn = on; pressed('namesBtn', on); }
