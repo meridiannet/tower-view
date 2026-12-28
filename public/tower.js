@@ -17,9 +17,11 @@ const TOWER = { lat: 47.369759, lon: 8.598976, eye: 726.6 };
 const PICTURE_LIGHT = { sunAz: 298, sunEl: 4, hazeKm: { dusk: 30, night: 40 }, hazeLight: { dusk: [0.58, 0.68, 0.92], night: [0.7, 0.7, 0.7] } };
 const DAY_LIGHT = { sunAz: 125, sunEl: 42, hazeKm: 45, hazeLight: [0.8, 0.88, 1] };
 const LAKES = { greifensee: 435.2, zurich: 405.7 };   // surface, metres above sea level, measured in the distance image
-const THR34 = { lat: 47.4455, lon: 8.5565 }, THR16 = { lat: 47.4757, lon: 8.5361 };
-const THR28 = { lat: 47.4568, lon: 8.5707 };
+// Landing thresholds, where the green lamps are. The asphalt of runway 34 starts 460 m before its own
+const THR34 = { lat: 47.44928, lon: 8.55414 }, THR16 = { lat: 47.47571, lon: 8.53594 };
+const THR28 = { lat: 47.4566, lon: 8.57045 }, THR10 = { lat: 47.45894, lon: 8.53748 };
 const NM = 1852, FT = 0.3048, KT = 0.514444, DEG = Math.PI / 180;
+const GEOID_FT = 157;           // WGS84 ellipsoid to mean sea level around Zurich
 const EARTH_R = 6371000, REFRACTION = 0.87;           // apparent drop = REFRACTION * d^2 / earth diameter
 const LANDING_LIGHTS_FT = 10000;
 const GEAR_FT = 3900;           // nose-gear lamps come on about here on approach
@@ -694,7 +696,7 @@ const GUTTER = 8;               // each tile carries a strip of its neighbours, 
 const land = { state: 'loading', pic: null, day: null, dusk: null, dark: null, has: {}, dist: null, far: null, water: null, dw: 0, dh: 0, skyline: null, lamps: null, glints: null, street: null };
 
 function emptyLand() {
-  Object.assign(land, { state: 'loading', day: null, has: {}, far: null, skyline: null, lamps: null, glints: null });
+  Object.assign(land, { state: 'loading', day: null, has: {}, far: null, skyline: null, lamps: null, glints: null, runways: {} });
   const blank = new Uint8Array(4);
   for (const k of ['dusk', 'dark']) { land[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land[k]); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank); }
   for (const k of ['dist', 'street']) { land[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, land[k]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank); }
@@ -779,6 +781,7 @@ async function loadLamps(name) {
   all.set(out); all.set(windows, out.length); all.set([...azEl(m.az, m.el), m.d, ...RED, m.cd / (m.d * m.d), -0.001], all.length - 9);
   const upload = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
   land.lamps = { va: instanced('lamps', upload(all), [['iAt', 4], ['iCol', 4], ['iSeed', 1]], 0), n: all.length / 9, windows: windows.length / 9 };
+  for (const [name, r] of Object.entries(RUNWAYS)) { const v = new Float32Array(runwayLamps(r)); land.runways[name] = { va: instanced('lamps', upload(v), [['iAt', 4], ['iCol', 4], ['iSeed', 1]], 0), n: v.length / 9 }; }
   const best = glints.sort((a, b) => b.rank - a.rank).slice(0, GLINT_MAX);
   land.glints = { va: instanced('glints', upload(new Float32Array(best.flatMap(g => g.v))), [['iAt', 4], ['iCol', 4], ['iPar', 3]]), n: best.length };
 }
@@ -1209,12 +1212,24 @@ function newAircraft(id, key) {
   return { id, key, P: [0, 5000, 1000], hdg: 0, pitch: 0, roll: 0, alt: 0, gs: 0, vr: 0, fade: 0, land: 0, nose: 0, gone: false,
     seed: rng(hash(id) * 4294967296)(), trail: [], trailAt: 0 };
 }
+// Latitude, longitude and height above sea level (m) to metres from the eye.
+// Through earth-centred coordinates, so that directions match the pictures.
+const fromTower = (() => {
+  const a = 6378137, e2 = 0.00669437999014, geoid = GEOID_FT * FT;
+  const ecef = (lat, lon, h) => { const p = lat * DEG, l = lon * DEG, n = a / Math.sqrt(1 - e2 * Math.sin(p) ** 2); return [(n + h) * Math.cos(p) * Math.cos(l), (n + h) * Math.cos(p) * Math.sin(l), (n * (1 - e2) + h) * Math.sin(p)]; };
+  const o = ecef(TOWER.lat, TOWER.lon, TOWER.eye + geoid), p = TOWER.lat * DEG, l = TOWER.lon * DEG;
+  const E = [-Math.sin(l), Math.cos(l), 0], N = [-Math.sin(p) * Math.cos(l), -Math.sin(p) * Math.sin(l), Math.cos(p)], U = [Math.cos(p) * Math.cos(l), Math.cos(p) * Math.sin(l), Math.sin(p)];
+  return (lat, lon, h) => {
+    const d = lin(ecef(lat, lon, h + geoid), 1, o, -1), x = dot(d, E), y = dot(d, N);
+    return [x, y, dot(d, U) + (1 - REFRACTION) * (x * x + y * y) / (2 * EARTH_R)];   // light bends down along with the ground a little
+  };
+})();
 const sag = d2 => REFRACTION * d2 / (2 * EARTH_R);
 const altToZ = ft => ft * FT - TOWER.eye;
 
 function attitude(ac, gsMs, vrMs, turn, dt) {
   const gamma = Math.atan2(vrMs, Math.max(gsMs, 30)) / DEG, big = !SHAPES[ac.key][9]?.heli;
-  const aoa = !big ? -2 : ac.alt < 6000 && vrMs < 0 ? 5.5 : 3, bank = clamp(Math.atan(gsMs * turn * DEG / 9.81) / DEG, -28, 28);
+  const aoa = ac.down ? 0 : !big ? -2 : ac.alt < 6000 && vrMs < 0 ? 5.5 : 3, bank = clamp(Math.atan(gsMs * turn * DEG / 9.81) / DEG, -28, 28);
   const k = dt > 0 ? 1 - Math.exp(-dt * 0.9) : 1;
   ac.gamma = gamma; ac.pitch = mix(ac.pitch, gamma + aoa, k); ac.roll = mix(ac.roll, bank, k);
 }
@@ -1224,15 +1239,69 @@ function setLamps(ac, dt) {
   ac.nose = mix(ac.nose, ac.alt < GEAR_FT && ac.vr < 200 && !heli ? 1 : 0, k);
 }
 
+// ---------- Runway lights. Only a runway in use is lit: one that an aircraft was seen landing on lately ----------
+// Lamps as pairs, metres past the landing threshold and to the right of the centre line, from OpenStreetMap
+// (navigationaid = als, rwt, rwe, rwc, papi). Colours towards the far end as in ICAO Annex 14. Runway 28 is seen
+// from the side and mostly hidden, so it has its edge lamps only. z: height of both ends above sea level
+const RUNWAYS = {
+  34: { from: THR34, to: THR16, z: [423.5, 423.5], lamps: {
+    approach: [-798,1.5,-798,-0.2,-798,-1.8,-768,20.9,-768,26.1,-768,23.5,-768,18.4,-768,15.3,-768,10,-768,7.4,-768,12.6,-768,1.3,-768,-0.3,-768,-1.9,-768,-10.5,-768,-7.8,-768,-18.4,-768,-13,-768,-15.7,-768,-23.8,-768,-21,-768,-26.5,-737,1.4,-736,-0.2,-736,-1.9,-706,1.4,-706,-0.2,-706,-1.9,-676,1.5,-676,-0.1,-676,-1.7,-645,1.5,-645,-0.1,-645,-1.8,-616,-20.2,-616,-22.7,-616,-17.7,-616,-14.9,-616,-12.2,-616,-9.3,-616,-7,-616,-0.9,-616,0.7,-616,6.5,-616,9.1,-616,11.7,-616,14.7,-616,17.1,-616,20,-616,22.8,-586,-0.8,-586,0.8,-556,-1,-556,0.6,-527,-0.9,-527,0.7,-496,-0.7,-496,0.9,-464,-18.8,-464,5,-464,-15.9,-464,7.9,-464,-13.2,-464,10.5,-464,-10.6,-464,13.2,-464,-7.9,-464,15.9,-464,-5.2,-464,18.6,-308,-15.1,-308,-12.3,-308,-9.6,-308,-6.9,-308,-4.4,-308,4.1,-308,6.8,-308,9.5,-308,12.2,-308,15,-157,-11.3,-157,-8.5,-157,-6,-157,-3.2,-157,3,-157,5.7,-157,8.5,-157,11.2],
+    threshold: [-8,-38.7,-8,-28.4,-8,-31.6,-8,-41.5,-8,-36.4,-8,-22.3,-8,-34.2,-8,-19.6,-8,-16.4,-8,-25.6,-8,-4.5,-8,-1.5,-8,-10.5,-8,-13.6,-8,-7.5,-8,1.6,-8,13.4,-8,16.6,-8,10.5,-8,4.3,-8,7.5,-8,28.7,-8,31.6,-8,22.4,-8,25.9,-8,36.6,-8,19.4,-8,33.9,-8,41.4,-8,39.1],
+    edge: [19,31.1,19,-31.1,50,30.9,50,-30.9,82,-31.3,82,31.5,112,30.8,112,-31,143,-30.9,143,31.1,174,-30.8,174,31.1,204,-30.8,205,31.3,236,-30.9,236,31.1,267,31,267,-30.8,297,-30.7,297,31.1,329,31.3,329,-30.9,360,-30.9,360,31.1,390,31.2,390,-30.9,421,31,421,-31.1,453,-31,453,31.1,483,-31.2,483,31.1,513,31.3,513,-30.9,722,31.2,723,-30.8,753,-30.9,754,31.2,784,31.2,784,-30.7,815,-30.9,816,31.1,845,31.2,845,-30.9,877,31.1,877,-30.8,906,-30.9,907,31.2,935,31.3,935,-30.9,964,31.2,965,-31,996,-30.7,1025,-31.1,1054,-31.1,1141,31.3,1170,-30.9,1199,-30.8,1228,-30.8,1257,31.3,1286,-30.9,1286,31.2,1315,31.3,1315,-30.8,1344,-30.8,1344,31,1374,-31.3,1403,-30.9,1431,-31,1461,-31.3,1489,-31.1,1519,-30.7,1548,31.1,1548,-30.7,1577,31.1,1577,-31,1606,-30.9,1606,31.1,1635,31.4,1635,-31,1664,-31.1,1664,30.9,1693,-31,1693,31.5,1722,31.2,1722,-31.1,1751,31.4,1751,-31.1,1780,-31,1780,31.1,1809,-30.8,1838,-31,1867,31.6,1868,-30.9,1899,-31,1899,31.4,1929,-31,1930,31.6,1960,31.1,1960,-30.9,1989,-30.8,1990,31.2,2020,-30.8,2020,31.1,2050,-31,2050,31.4,2080,-30.9,2080,31,2110,31.1,2110,-31,2140,31.4,2140,-30.9,2170,-31.1,2170,31.3,2200,31.1,2200,-30.8,2230,-31,2230,31.2,2260,-30.8,2260,31.3,2289,-30.8,2290,31.3,2320,31,2320,-31,2349,31.2,2350,-31,2380,31.3,2380,-30.7,2409,31.2,2410,-30.8,2440,31.1,2440,-30.9,2469,-30.9,2470,30.9,2498,-31,2527,-31.1,2555,-30.9,2584,-30.8,2613,31.1,2613,-31,2643,31.1],
+    edgeEnd: [2643,-31,2673,-31.1,2673,31.1,2703,31.1,2703,-30.8,2733,31.4,2733,-31,2763,31.4,2763,-30.8,2793,-31,2793,31.3,2823,31.2,2823,-30.7,2853,-31,2853,31.3,2883,-31,2883,30.9,2913,31.1,2913,-30.9,2943,31,2943,-30.9,2973,-31,2973,31.1,3003,-30.9,3003,30.9,3033,-30.8,3033,31.1,3063,31,3063,-31.1,3093,-30.9,3093,31.3,3123,31.3,3153,31.3],
+    centre: [14,0.6,29,0.6,44,0.5,59,0.7,74,0.6,89,0.6,104,0.6,119,0.5,134,0.5,149,0.7,164,0.6,179,0.7,194,0.7,209,0.6,224,0.7,239,0.7,254,0.7,269,0.6,284,0.7,299,0.7,314,0.7,329,0.6,344,0.6,359,0.8,374,0.7,389,0.8,404,0.6,419,0.8,434,0.8,449,0.7,464,0.8,479,0.8,494,0.7,509,0.7,524,0.8,539,0.8,554,0.7,569,0.7,584,0.7,599,0.6,614,0.7,629,0.7,644,0.7,659,0.7,674,0.9,689,0.7,704,0.7,719,0.9,734,0.8,749,0.8,764,0.8,779,0.6,794,0.7,809,0.7,824,0.7,839,0.8,854,0.7,869,0.8,884,0.7,899,0.7,914,0.8,929,0.8,944,0.8,959,0.9,974,0.7,989,0.8,1004,0.7,1019,0.7,1034,0.7,1049,0.8,1064,0.7,1079,0.8,1094,0.8,1095,-1.3,1109,0.9,1124,0.7,1139,0.8,1154,0.7,1169,0.7,1184,0.8,1199,0.8,1214,0.8,1229,0.7,1244,0.7,1259,0.7,1274,0.7,1289,0.6,1304,0.7,1320,0.8,1334,0.7,1349,0.7,1364,0.7,1379,0.8,1394,0.7,1409,0.8,1424,0.8,1439,0.8,1454,0.7,1469,0.7,1484,0.7,1499,0.7,1514,0.8,1529,0.7,1544,0.7,1559,0.6,1574,0.7,1589,0.7,1604,0.7,1619,0.7,1634,0.7,1649,0.7,1664,0.7,1679,0.7,1694,0.6,1709,0.7,1724,0.7,1739,0.8,1754,0.8,1769,0.7,1784,0.7,1799,0.8,1814,0.8,1829,0.8,1844,0.7,1859,0.7,1874,0.9,1889,0.8,1904,0.6,1919,0.7,1934,0.7,1949,0.7,1964,0.7,1979,0.7,1994,0.8,2009,0.8,2024,0.6,2039,0.8,2054,0.8,2069,0.8,2084,0.7,2099,0.8,2114,0.7,2129,0.7,2144,0.7,2159,0.7,2174,0.7,2189,0.8,2204,0.7,2219,0.7,2234,0.6,2249,0.7,2264,0.7,2279,0.7,2294,0.7,2309,0.6,2324,0.7,2339,0.6,2385,0.5,2401,0.7,2446,0.8,2460,0.7,2504,0.7,2520,0.5,2566,0.6,2581,0.6,2626,0.6,2641,0.7,2686,0.6,2701,0.6,2746,0.6,2761,0.6,2806,0.6,2821,0.7,2866,0.6,2881,0.7,2926,0.7,2941,0.6],
+    centreEnd: [2354,0.7,2369,0.7,2417,0.8,2432,0.7,2474,0.7,2488,0.6,2535,0.7,2551,0.6,2596,0.8,2611,0.6,2656,0.6,2671,0.7,2716,0.7,2731,0.6,2776,0.6,2791,0.6,2836,0.5,2851,0.7,2896,0.5,2911,0.6,2956,0.6,2971,0.7,2986,0.7,3001,0.6,3016,0.6,3031,0.6,3046,0.5,3061,0.6,3076,0.6,3091,0.6,3106,0.7,3121,0.6,3136,0.6,3151,0.7,3166,0.6,3181,0.7,3196,0.6,3211,0.6,3225,0.6,3241,0.6],
+    papi: [321,-84.8,321,-75.8,321,-66.8,321,-57.8] } },
+  28: { from: THR28, to: THR10, z: [432, 426], lamps: { side: [57,30.8,64,-30.9,100,31.1,101,-31.1,145,-31,145,31,189,30.7,189,-30.9,233,31,233,-31.2,278,30.7,278,-30.8,321,-30.9,321,31,365,30.7,365,-30.8,409,-31,409,30.9,453,-30.9,453,31,497,-30.9,497,31,541,-31,541,31.1,629,31.2,629,-30.9,673,31,673,-31,717,-31.3,717,31.1,761,-30.9,761,30.9,805,-31.3,805,31.1,846,-31.1,846,31,930,-31.2,930,31,969,-31,970,30.9,1012,31,1013,-30.9,1044,31.1,1044,-31.2,1081,30.9,1081,-31,1125,30.9,1125,-30.9,1169,31,1169,-31.1,1213,31.1,1213,-31,1257,31.1,1257,-31.1,1301,31,1412,31.1,1495,-31.1,1539,30.9,1539,-31.1,1583,31,1616,31.1,1740,-31.1,1774,30.9,1774,-31.1,1817,-30.8,1817,31,1859,31.1,1901,31.2,1945,31,1989,31,2032,-31,2075,-31.1,2118,-31,2161,30.9,2162,-31.1,2206,-30.9,2206,30.9,2248,-30.8,2248,30.8,2291,-30.9,2291,30.9,2334,31,2334,-30.9,2377,31.1,2377,-31,2418,-31.1,2421,30.9,2444,30.8] } },
+};
+for (const r of Object.values(RUNWAYS)) {
+  const a = fromTower(r.from.lat, r.from.lon, 0), b = fromTower(r.to.lat, r.to.lon, 0);
+  r.at = a; r.length = Math.hypot(b[0] - a[0], b[1] - a[1]); r.dir = [(b[0] - a[0]) / r.length, (b[1] - a[1]) / r.length];
+}
+function onRunway(r, along, right) {
+  const x = r.at[0] + r.dir[0] * along + r.dir[1] * right, y = r.at[1] + r.dir[1] * along - r.dir[0] * right;
+  return [x, y, mix(...r.z, clamp(along / r.length, 0, 1)) - TOWER.eye - sag(x * x + y * y)];
+}
+// Colour and candela towards the tower as seen at dusk. Real ones have about eight times as much at full power
+const RUNWAY_LAMPS = { approach: [[1, 0.93, 0.8], 2400], threshold: [[0.15, 1, 0.5], 1200], edge: [[1, 0.9, 0.72], 1200], edgeEnd: [[1, 0.75, 0.25], 1200],
+  centre: [[1, 0.93, 0.8], 600], centreEnd: [[1, 0.2, 0.12], 360], papi: [[1, 0.16, 0.1], 1800], side: [[1, 0.9, 0.72], 240] };   // PAPI: all red, the tower is below the glide path
+function runwayLamps(r) {
+  const out = [];
+  for (const [kind, at] of Object.entries(r.lamps)) for (let i = 0; i < at.length; i += 2) {
+    const P = onRunway(r, at[i], at[i + 1]), d = len(P), [c, cd] = RUNWAY_LAMPS[kind];
+    if (inFront(P)) out.push(...norm(P), d, ...c, cd / (d * d), 0);
+  }
+  return out;
+}
+// Arrivals on both can be on their way at once. Each runway goes by its own last arrival, so they never take turns
+const RUNWAY_HOLD = 600;                    // stays lit this long after the last arrival, seconds of traffic.t
+const runwayOn = { 34: 0, 28: 0 }, landedAt = { 34: -RUNWAY_HOLD, 28: -RUNWAY_HOLD };
+// The runway this aircraft is landing on: lined up, close enough, low enough and not climbing
+function runwayFor(ac) {
+  for (const [name, r] of Object.entries(RUNWAYS)) {
+    const x = ac.P[0] - r.at[0], y = ac.P[1] - r.at[1], along = x * r.dir[0] + y * r.dir[1], right = x * r.dir[1] - y * r.dir[0];
+    if (along > -20000 && along < r.length && Math.abs(right) < 200 + 0.05 * Math.abs(along) && ac.vr < 100 && ac.alt * FT - r.z[0] < 200 + 0.12 * Math.max(0, -along)
+      && Math.abs(angDiff(ac.hdg, azOf(r.dir))) < 15) return name;
+  }
+  return null;
+}
+function stepRunways(dt) {
+  for (const ac of visible()) { const name = !ac.gone && runwayFor(ac); if (name) landedAt[name] = traffic.t; }
+  for (const name in runwayOn) runwayOn[name] = clamp(runwayOn[name] + (traffic.t - landedAt[name] < RUNWAY_HOLD ? dt : -dt) / 2, 0, 1);
+}
+
 // ---------- Simulated flights: x east, y north in nm from the tower, altitude ft, speed kt ----------
-const THR34nm = toNm(THR34.lat, THR34.lon), THR16nm = toNm(THR16.lat, THR16.lon), THR28nm = toNm(THR28.lat, THR28.lon);
-const dir34 = norm([THR16nm[0] - THR34nm[0], THR16nm[1] - THR34nm[1], 0]);
-const final34 = d => [THR34nm[0] - dir34[0] * d, THR34nm[1] - dir34[1] * d, 1390 + d * 6076 * Math.tan(3.3 * DEG)];
+const THR28nm = toNm(THR28.lat, THR28.lon);
+// By metres past the green lamps and feet above the runway. Touchdown is beside the PAPI
+const TOUCH34 = 330, GROUND34 = RUNWAYS[34].z[0] / FT;
+const over34 = (along, ft) => [...onRunway(RUNWAYS[34], along, 0).slice(0, 2).map(v => v / NM), GROUND34 + ft];
+const final34 = d => over34(TOUCH34 - d * NM, d * 6076 * Math.tan(3.3 * DEG));
 const final28 = d => [THR28nm[0] + d * Math.sin(95 * DEG), THR28nm[1] + d * Math.cos(95 * DEG), 1420 + d * 6076 * Math.tan(3.3 * DEG)];
 const ROUTES = {
-  rwy34: { label: 'Arriving on runway 34', short: 'Runway 34', cls: 'arr', path: [[...final34(10.5), 185], [...final34(8.5), 175], [...final34(6.5), 160], [...final34(4.5), 145], [...final34(2.8), 138], [...final34(1.2), 136]] },
+  rwy34: { label: 'Arriving on runway 34', short: 'Runway 34', cls: 'arr', path: [[...final34(10.5), 185], [...final34(8.5), 175], [...final34(6.5), 160], [...final34(4.5), 145], [...final34(2.8), 138], [...final34(1.2), 136], [...final34(0.3), 134],
+    [...over34(130, 32), 130], [...over34(480, 0), 122], [...over34(900, 0), 90], [...over34(1400, 0), 55], [...over34(1800, 0), 25]] },
   dep28: { label: 'Departed runway 28, turning left', short: 'Departure', cls: 'dep', path: [[-6, 3.6, 5600, 230], [-5.9, 1, 6700, 250], [-4.2, -1.1, 7900, 270], [-1.4, -1.9, 9100, 290], [1.8, -1.9, 10300, 300], [5.4, -1.3, 11600, 310], [9.4, -0.4, 13000, 320]] },
-  east28: { label: 'Turning onto final for runway 28', short: 'Runway 28', cls: 'arr', path: [[2, -1.5, 7900, 230], [5.4, -0.7, 7300, 220], [9, 0.3, 6200, 205], [11.4, 1.9, 5400, 190], [11.2, 3.7, 4950, 185], [...final28(9.6), 175], [...final28(7), 165], [...final28(4), 145], [...final28(1), 136]] },
+  east28: { label: 'Turning onto final for runway 28', short: 'Runway 28', cls: 'arr', path: [[2, -1.5, 7900, 230], [5.4, -0.7, 7300, 220], [9, 0.3, 6200, 205], [11.4, 1.9, 5400, 190], [11.2, 3.7, 4950, 185], [...final28(9.6), 175], [...final28(7), 165], [...final28(4), 145], [...final28(1.5), 136]] },
   over: { label: 'Overflight', short: 'Overflight', cls: '', path: [[-12.6, -9.6, 37000, 465], [-3.6, -3.2, 37000, 465], [5.4, 3.2, 37000, 465], [14.4, 9.6, 37000, 465]] },
 };
 const SIM_KEYS = ['A20N', 'A320', 'A321', 'A333', 'A343', 'A359', 'BCS3', 'E290', 'B738', 'B38M', 'B763', 'B77W', 'B789', 'B748', 'A388', 'DH8D', '~jet'];
@@ -1259,9 +1328,9 @@ function pathAt(path, t) {
   return path.pts[a].map((v, k) => mix(v, path.pts[b][k], f));
 }
 // One stretch of time for all flights, so that 4x speed keeps their distances.
-// SAME_ROUTE_S apart on one route is at least 3.5 nm; different routes are apart in height or by 2 nm (see test/).
+// SAME_ROUTE_S apart on one route is at least 3.2 nm; different routes are apart in height or by 2 nm (see test/).
 const traffic = { t: 0, next: 0, last: {}, count: 0 };
-const FLIGHTS = 4, SAME_ROUTE_S = 100, ENTRY_S = 25;
+const FLIGHTS = 4, SAME_ROUTE_S = 110, ENTRY_S = 25;
 const NOT_OVERHEAD = ['DH8D', 'BCS3', 'E290'];
 const pick = a => a[Math.floor(Math.random() * a.length)];
 function startSim(key, route, t = 0) {
@@ -1293,7 +1362,9 @@ function stepSim(ac, dt) {
   const at = t => pathAt(ac.path, t), p = at(ac.t), a = at(ac.t - 1.5), b = at(ac.t + 1.5), c = at(ac.t + 4.5);
   const h = azOf([b[0] - a[0], b[1] - a[1]]), span = Math.min(ac.t + 1.5, ac.path.T) - Math.max(ac.t - 1.5, 0) || 1;
   const turn = ac.t + 4.5 < ac.path.T ? angDiff(azOf([c[0] - b[0], c[1] - b[1]]), h) / 3 : 0;
-  ac.P = [p[0] * NM, p[1] * NM, altToZ(p[2])];
+  const x = p[0] * NM, y = p[1] * NM;
+  ac.P = [x, y, altToZ(p[2]) - sag(x * x + y * y) + 1.8 * geometry(ac.key).r];   // the path is that of the wheels
+  ac.down = p[2] < GROUND34 + 1;
   ac.hdg = h; ac.alt = p[2]; ac.gs = p[3]; ac.vr = (b[2] - a[2]) / span * 60;
   attitude(ac, ac.gs * KT, ac.vr * FT / 60, turn, dt);
   if (ac.t > ac.path.T - 1.5) ac.gone = true;
@@ -1312,6 +1383,7 @@ function stepAircraft(dt, now) {
     ac.fade = clamp(ac.fade + (ac.gone ? -dt / 2 : dt / 2), 0, 1);
   }
   sims = sims.filter(ac => !ac.gone || ac.fade);
+  stepRunways(dt);
   for (const ac of visible()) if (now - ac.trailAt > 1500) { ac.trailAt = now; ac.trail.push([azOf(ac.P), elevationOf(ac)]); if (ac.trail.length > 120) ac.trail.shift(); }
 }
 
@@ -1539,13 +1611,14 @@ function drawMesh(ac, skin, W, H) {
   gl.uniform1f(u.uModel, m.indexed ? 1 : 0);
   if (m.indexed) gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0); else gl.drawArrays(gl.TRIANGLES, 0, m.n);
 }
-function drawGround(which, now) {
-  const b = land[which]; if (!b || lampsOn <= 0 || (which === 'glints' && !streetLamps)) return;
-  const { p, u } = prog[which]; gl.useProgram(p); gl.bindVertexArray(b.va); camUniforms(u);
+function drawGround(which, now, b = land[which], gain = 1) {
+  if (!b || lampsOn <= 0 || (which === 'glints' && !streetLamps)) return;
+  const { p, u } = prog[which === 'glints' ? which : 'lamps']; gl.useProgram(p); gl.bindVertexArray(b.va); camUniforms(u);
   landUniforms(u);
-  gl.uniform2f(u.uRes, view.w, view.h); gl.uniform1f(u.uPx, view.px); gl.uniform1f(u.uGain, Math.min(zoomGain, 3));
+  gl.uniform2f(u.uRes, view.w, view.h); gl.uniform1f(u.uPx, view.px); gl.uniform1f(u.uGain, Math.min(zoomGain, 3) * gain);
   gl.uniform1f(u.uAirK, airK); gl.uniform1f(u.uOn, lampsOn); gl.uniform1f(u.uTime, now / 1000 % 3600); gl.uniform1f(u.uWaves, waves ? 1 : 0);
-  if (which === 'lamps') gl.drawArrays(gl.POINTS, streetLamps ? 0 : b.n - 1, streetLamps ? b.n : 1);   // the last one is the warning light
+  if (which === 'runway') gl.drawArrays(gl.POINTS, 0, b.n);
+  else if (which === 'lamps') gl.drawArrays(gl.POINTS, streetLamps ? 0 : b.n - 1, streetLamps ? b.n : 1);   // the last one is the warning light
   else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b.n);
 }
 
@@ -1581,6 +1654,9 @@ function draw(now) {
     gl.uniform1i(u.uStreet, 4); gl.uniform1f(u.uTown, streetLamps ? lampsOn * night : 0);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.blendFunc(gl.ONE, gl.ONE); drawGround('glints', now); drawGround('lamps', now);
+    // Turned down at night, as on a real airport, and in a wide view, where the lamps lie on top of each other
+    const gain = mix(1, 1 / 6, night) * Math.min(1, 5 / cam.fov) ** 2;
+    for (const name in RUNWAYS) if (runwayOn[name]) drawGround('runway', now, land.runways[name], gain * runwayOn[name]);
   }
 
   // Far to near: each airframe hides what is behind it, then its lamps go on top.
@@ -1635,7 +1711,7 @@ function writeWords(tgt) {
     const { cls, label } = ROUTES[tgt.route], line = `<b>${label}</b>, simulated`;
     const trend = tgt.vr > 250 ? ' climbing' : tgt.vr < -250 ? ' descending' : '';
     const place = el < 0 ? `${-el}° below eye level` : `${el}° up`;
-    const where = `<div class="where">${altText(tgt.alt)}${trend}, ${(len(tgt.P) / NM).toFixed(1)} nm away, ${place} in the ${compass(az)}</div>` + (shown(tgt) ? passText(tgt) : '<div class="where">Out of sight behind the landscape</div>');
+    const where = `<div class="where">${tgt.down ? 'On the runway' : altText(tgt.alt) + trend}, ${(len(tgt.P) / NM).toFixed(1)} nm away, ${place} in the ${compass(az)}</div>` + (shown(tgt) ? passText(tgt) : '<div class="where">Out of sight behind the landscape</div>');
     html = `<h1>${esc(nameOf(tgt))}</h1><div class="flight ${cls}">${line}</div>${where}<div class="evidence">${STATUS_TEXT[t.status]}</div>`;
   }
   if (html !== captionHTML) $('caption').innerHTML = captionHTML = html;
@@ -1900,7 +1976,7 @@ function lakeInView() {
 }
 // The warning light in steps, so that each flash takes a handful of pictures (see the lamps shader)
 const flashStep = now => lampsOn > 0 && onScreen(azEl(TV_MAST.az, TV_MAST.el).map(v => v * TV_MAST.d)) ? Math.round(4 * smooth(-0.3, 0.3, Math.sin(now / 2500 * 2 * Math.PI))) : 0;
-const stillKey = now => [flashStep(now), land.state, modelsLoaded, streetLamps, waves, daylight(), night, lampsOn, canvas.clientWidth, canvas.clientHeight].join();
+const stillKey = now => [flashStep(now), ...Object.values(runwayOn), land.state, modelsLoaded, streetLamps, waves, daylight(), night, lampsOn, canvas.clientWidth, canvas.clientHeight].join();
 // Can any part of it be seen? Its middle may already be behind a hill, or past the edge of the screen
 function partlyVisible(ac) {
   const g = geometry(ac.key), d = len(ac.P), size = Math.max(g.L, g.span);

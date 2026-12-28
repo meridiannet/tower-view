@@ -32,6 +32,21 @@ test('aircraft stay 3 nm or 1,000 ft apart', () => {
   assert.ok(sum / n > 2.5);
 });
 
+test('arrivals on 34 touch down on the lit runway, and the lights do not flip', () => {
+  const run = page(); let landed = 0;
+  run('for (let i = 0; i < 1200; i++) stepAircraft(0.1, 0)');   // until the first flight to 28 is lined up
+  for (let s = 0; s < 3600; s++) {
+    run('for (let i = 0; i < 10; i++) stepAircraft(0.1, 0)');
+    if (s % 300 === 0) run("addFlight('A20N', 'rwy34')"); if (s % 300 === 150) run("addFlight('A333', 'east28')");
+    assert.equal(run('runwayOn[34] + runwayOn[28]'), 2);
+    for (const [along, right, above] of run(`sims.filter(ac => ac.down).map(ac => { const r = RUNWAYS[34], x = ac.P[0] - r.at[0], y = ac.P[1] - r.at[1], along = x * r.dir[0] + y * r.dir[1];
+      return [along, x * r.dir[1] - y * r.dir[0], ac.P[2] - onRunway(r, along, 0)[2]]; })`)) {
+      landed++; assert.ok(along > 250 && along < 2500 && Math.abs(right) < 5 && above > 1 && above < 8, [along, right, above].join());
+    }
+  }
+  assert.ok(landed > 100);
+});
+
 test('a chosen type changes only the followed aircraft, at once', () => {
   const run = page(), keys = () => run("sims.map(ac => ac.key).join()");
   run('stepAircraft(0.1, 0); S.target = sims[1].id');

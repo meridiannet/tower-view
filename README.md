@@ -7,7 +7,7 @@ A static page: `public/` is served as it is by Cloudflare Workers static assets,
 ```bash
 npm ci                           # once: installs the locked wrangler version
 npx wrangler dev --port 8790     # try it on http://localhost:8790 (?sun=-14 shows night, ?sun=-4 dusk, ?sun=42 day)
-node --test test/                # spacing of the aircraft, missing files
+node --test test/                # spacing of the aircraft, landings, missing files
 npx wrangler deploy              # goes live
 ```
 
@@ -28,4 +28,4 @@ New pictures: add the new dated folder, then replace `manifest.json` and remove 
 ## Sources and licences
 
 - **Aircraft models** (`models/`, `public/models/`): [Flightradar24/fr24-3d-models](https://github.com/Flightradar24/fr24-3d-models), made from FlightGear models, GPL 2 (`public/models/LICENSE`). Changed: real size, one direction, fewer triangles, no textures.
-- **Landscape:** made from data by swisstopo, the City of Zurich and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `lamps.json` contains data derived from OpenStreetMap and is available under the ODbL. Lamp brightness and many lamps outside the city are invented.
+- **Landscape:** made from data by swisstopo, the City of Zurich and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `lamps.json` and the runway lamps in `tower.js` (`RUNWAYS`) contain data derived from OpenStreetMap and are available under the ODbL. Lamp brightness and many lamps outside the city are invented.
