@@ -1,6 +1,6 @@
 # Tower view
 
-The view from the Loorenkopf tower near Zurich, by day, at dusk and at night, with simulated aircraft on their way to and from the airport. No real flight data is used.
+The view from the Loorenkopf tower near Zurich, by day, at dusk and at night, with simulated aircraft on their way to and from the airport. No real flight data is used. Live at `sky.pxl.ch`, and at `tower.pxl.ch`, the first name.
 
 A static page: `public/` is served as it is by Cloudflare Workers static assets, without any Worker code.
 
