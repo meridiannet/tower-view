@@ -41,3 +41,8 @@ test('every file named in the manifest and the settings is there', () => {
 test('nothing is loaded from the private site', () => {
   for (const f of ['index.html', 'tower.js']) assert.doesNotMatch(readFileSync(at(f), 'utf8'), /adsb|\/api\/|pxl\.ch/);
 });
+
+test('the page asks no other server for anything', () => {
+  assert.doesNotMatch(readFileSync(at('index.html'), 'utf8'), /(src|<link[^>]*href)="https?:/);
+  assert.doesNotMatch(readFileSync(at('_headers'), 'utf8'), /https?:/);
+});

@@ -16,8 +16,11 @@ npx wrangler deploy              # goes live
 | `public/pictures/` | Rendered landscape: `manifest.json` names the dated folder in use |
 | `public/models/` | Aircraft models, converted |
 | `public/settings/` | Flash timings and lamp positions of each type |
+| `public/fonts/` | Archivo, latin letters only, SIL Open Font License |
 | `public/_headers` | Security policy and caching |
 | `models/` | Source files of the aircraft models and the scripts that convert them (Blender 5.3) |
+
+**To do before announcing the site:** remove `X-Robots-Tag` from `public/_headers`, and make this repo public. The page links here for the GPL sources of the models, and until then the link leads nowhere.
 
 New pictures: add the new dated folder, then replace `manifest.json`. Files in dated folders are cached for a year, so never change one in place.
 
