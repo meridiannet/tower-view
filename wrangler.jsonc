@@ -1,0 +1,9 @@
+// Static files only, no Worker code: requests to them are free and unlimited.
+{
+  "name": "tower-view",
+  "compatibility_date": "2026-12-28",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "tower.pxl.ch", "custom_domain": true }],
+  "workers_dev": false,
+  "preview_urls": false
+}

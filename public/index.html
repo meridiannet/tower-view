@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#04070d">
+<title>Loorenkopf tower view</title>
+<meta name="description" content="The view from the Loorenkopf tower near Zurich from dusk to night, with simulated aircraft on their way to and from the airport.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2304070d'/%3E%3Ccircle cx='8' cy='8' r='3' fill='%23ffdca8'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@75..110,400..700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --night: #04070d;
+    --line: rgba(174, 201, 214, 0.3);
+    --line-strong: rgba(174, 201, 214, 0.6);
+    --text: #e6eef2;
+    --sub: #b4c4cc;
+    --lamp: #ffdca8;      /* landing-light white: whatever is switched on */
+    --arr: #ff9c82;       /* same coral / petrol as the dashboard */
+    --dep: #6fd0c5;
+    --strip-h: 64px;
+    --pad: 20px;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { height: 100%; overflow: hidden; background: var(--night); }
+  body {
+    color: var(--text);
+    font: 400 15px/1.45 'Archivo', 'Arial Narrow', system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  #sky, #overlay { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  #sky { touch-action: none; cursor: grab; }
+  #sky.dragging { cursor: grabbing; }
+  #sky.pointing { cursor: pointer; }
+  #overlay { pointer-events: none; }
+
+  .chrome { transition: opacity 0.9s ease; }
+  body.idle .chrome { opacity: 0; pointer-events: none; transition-duration: 1.6s; }
+  body.idle #sky { cursor: none; }
+
+  button, select { font: inherit; color: inherit; }
+  button, select {
+    min-height: 40px;
+    padding: 0 14px;
+    background: rgba(7, 13, 21, 0.45);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    cursor: pointer;
+  }
+  select { background: #0a121c; padding: 0 8px; max-width: 100%; }
+  button:hover, select:hover { border-color: var(--line-strong); }
+  button[aria-pressed="true"] { color: var(--lamp); border-color: rgba(255, 220, 168, 0.65); }
+  :focus-visible { outline: 2px solid var(--lamp); outline-offset: 2px; }
+  a { color: inherit; }
+
+  .top {
+    position: fixed; z-index: 2; top: 0; left: 0; right: 0;
+    padding: max(14px, env(safe-area-inset-top)) var(--pad) 34px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px;
+    background: linear-gradient(rgba(4, 7, 13, 0.62), rgba(4, 7, 13, 0));   /* the evening sky is bright */
+    pointer-events: none;
+  }
+  .top button, .top select { pointer-events: auto; }
+  .top b { font-size: 17px; font-weight: 600; }
+  #feed { color: var(--text); }
+  .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  .bottom {
+    position: fixed; z-index: 2; left: 0; right: 0; bottom: 0;
+    padding: 70px var(--pad) calc(34px + env(safe-area-inset-bottom));
+    display: flex; flex-direction: column; gap: 12px;
+    background: linear-gradient(rgba(4, 7, 13, 0), rgba(4, 7, 13, 0.7) 55%);
+    pointer-events: none;
+  }
+  .bottom button { pointer-events: auto; }
+  .info { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; }
+  .caption { min-width: 0; max-width: 60ch; text-shadow: 0 0 12px var(--night), 0 0 3px var(--night); }
+  .caption h1 {
+    font-size: clamp(30px, 4.6vw, 54px); line-height: 1; font-weight: 600; font-stretch: 78%;
+    letter-spacing: -0.01em; margin-bottom: 8px;
+  }
+  .caption .flight { font-size: 17px; }
+  .caption .flight b { font-weight: 650; }
+  .caption .arr b { color: var(--arr); }
+  .caption .dep b { color: var(--dep); }
+  .caption .where, .caption .evidence { color: var(--sub); }
+  .controls { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px 24px; }
+  .others { list-style: none; display: flex; flex-direction: column; align-items: flex-end; gap: 0; flex-shrink: 0; }
+  .others button {
+    border: 0; background: none; min-height: 32px; padding: 0 0 0 12px; color: var(--sub);
+    text-shadow: 0 0 10px var(--night), 0 0 3px var(--night);
+  }
+  .others button:hover, .others button[aria-pressed="true"] { color: var(--lamp); }
+  .others b { font-weight: 600; color: var(--text); }
+  #strip { width: 100%; height: var(--strip-h); display: block; pointer-events: auto; cursor: crosshair; }
+  /* Required by the data licences: never fades out with the controls */
+  #credit {
+    position: fixed; z-index: 3; left: calc(var(--pad) - 6px); max-width: calc(100% - 2 * var(--pad)); bottom: calc(7px + env(safe-area-inset-bottom));
+    padding: 0 6px; border-radius: 3px; background: rgba(4, 7, 13, 0.45);
+    font-size: 12px; line-height: 1.5; color: rgba(230, 238, 242, 0.9); text-shadow: 0 0 6px var(--night), 0 0 2px var(--night);
+  }
+  #nogl { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 30px; text-align: center; background: var(--night); }
+</style>
+</head>
+<body>
+<canvas id="sky" aria-label="View from the Loorenkopf tower near Zurich, with aircraft and their lights"></canvas>
+<canvas id="overlay" class="chrome" aria-hidden="true"></canvas>
+
+<div class="top chrome">
+  <b>Loorenkopf tower</b>
+  <div class="group" role="group" aria-label="Simulated flights">
+    <select id="simType" aria-label="Aircraft type"></select>
+    <select id="simRoute" aria-label="Route"></select>
+    <button type="button" id="simAdd">Add flight</button>
+    <button type="button" id="simFast" aria-pressed="false">4× speed</button>
+  </div>
+  <span id="feed" role="status"></span>
+</div>
+
+<div class="bottom chrome">
+  <div class="info">
+    <div class="caption" id="caption"></div>
+    <ul class="others" id="others" aria-label="Aircraft in view of the tower"></ul>
+  </div>
+  <div class="controls">
+    <div class="group" role="group" aria-label="Where to look">
+      <button type="button" id="followBtn" aria-pressed="false">Follow aircraft</button>
+      <button type="button" data-look="254,0,34">Uetliberg</button>
+      <button type="button" data-look="217,-1,40">Lake</button>
+      <button type="button" data-look="166,1.5,34">Mountains</button>
+      <button type="button" data-look="338,-1,26">Airport</button>
+    </div>
+    <div class="group" role="group" aria-label="View options">
+      <button type="button" id="namesBtn" aria-pressed="false" title="Names of stars and planets (N)">Names</button>
+      <button type="button" id="lampsBtn" aria-pressed="true" title="Street lamps and their reflections in the lake (T)">Street lamps</button>
+      <button type="button" id="wavesBtn" aria-pressed="true" title="Waves on the lakes and twinkling stars. Off: calm water, steady stars, and the view is only redrawn when something moves, which saves power (W)">Waves</button>
+      <button type="button" id="expoBtn" aria-pressed="false" title="Hold the camera still and collect light, like a photo (L)">Long exposure</button>
+      <button type="button" id="soundBtn" aria-pressed="false" title="Synthesised engine noise, arriving at the speed of sound (M)">Sound</button>
+      <button type="button" id="saveBtn" title="Save this view as a picture (S)">Save picture</button>
+      <button type="button" id="fullBtn" aria-pressed="false">Full screen</button>
+    </div>
+  </div>
+  <canvas id="strip" aria-hidden="true"></canvas>
+</div>
+
+<div id="credit">All flights are simulated.
+  Map data: <span id="mapCredit">swisstopo, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors (ODbL)</a>, City of Zurich</span>.
+  Aircraft models: <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24</a> and FlightGear, simplified (<a href="/models/LICENSE" target="_blank" rel="noopener">GPL 2</a>, <a href="https://github.com/realpxl/tower-view" target="_blank" rel="noopener">sources</a>)</div>
+
+<div id="nogl" hidden>This page needs WebGL 2 to draw the view. Turn on hardware acceleration in your browser, then reload.</div>
+<script src="/tower.js"></script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# Tower view
+
+The view from the Loorenkopf tower near Zurich, from dusk to night, with simulated aircraft on their way to and from the airport. No real flight data is used.
+
+A static page: `public/` is served as it is by Cloudflare Workers static assets, without any Worker code.
+
+```bash
+npx wrangler dev --port 8790     # try it on http://localhost:8790 (?sun=-14 shows night, ?sun=-4 dusk)
+node --test test/                # spacing of the aircraft, missing files
+npx wrangler deploy              # goes live
+```
+
+| Path | Content |
+|---|---|
+| `public/index.html`, `public/tower.js` | The page |
+| `public/pictures/` | Rendered landscape: `manifest.json` names the dated folder in use |
+| `public/models/` | Aircraft models, converted |
+| `public/settings/` | Flash timings and lamp positions of each type |
+| `public/_headers` | Security policy and caching |
+| `models/` | Source files of the aircraft models and the scripts that convert them (Blender 5.3) |
+
+New pictures: add the new dated folder, then replace `manifest.json`. Files in dated folders are cached for a year, so never change one in place.
+
+## Sources and licences
+
+- **Aircraft models** (`models/`, `public/models/`): [Flightradar24/fr24-3d-models](https://github.com/Flightradar24/fr24-3d-models), made from FlightGear models, GPL 2 (`public/models/LICENSE`). Changed: real size, one direction, fewer triangles, no textures.
+- **Landscape:** made from data by swisstopo, the City of Zurich and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `lamps.json` contains data derived from OpenStreetMap and is available under the ODbL. Lamp brightness and many lamps outside the city are invented.
