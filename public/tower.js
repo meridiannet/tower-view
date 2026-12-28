@@ -1626,9 +1626,10 @@ function passText(ac) {
 function velocityOf(ac) { const g = ac.gs * KT, h = ac.hdg * DEG; return [Math.sin(h) * g, Math.cos(h) * g, ac.vr * FT / 60]; }
 
 
-let captionHTML = '', othersHTML = '';
+let captionHTML = '', othersHTML = '', typeShownFor = null;
 function writeWords(tgt) {
   let html = '';
+  if (tgt && tgt.id !== typeShownFor) { typeShownFor = tgt.id; $('simType').value = tgt.key; }   // otherwise choosing the type already shown does nothing
   if (tgt) {
     const t = TYPE_BY_ID[timingOf(tgt.key)], az = azOf(tgt.P), el = Math.round(elevationOf(tgt));
     const { cls, label } = ROUTES[tgt.route], line = `<b>${label}</b>, simulated`;
@@ -1783,6 +1784,9 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(-e.d
 const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
 $('simType').innerHTML = SIM_KEYS.map(k => `<option value="${k}">${SHAPES[k][1]}</option>`).join('');
 $('simRoute').innerHTML = Object.entries(ROUTES).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('');
+// A chosen type changes the followed aircraft at once, "Add flight" sends another one
+function setType(key) { const ac = sims.find(a => a.id === S.target); if (ac) { ac.key = key; ac.tailOf = SIM_TAIL[key]; } }
+$('simType').onchange = e => setType(e.target.value);
 $('simAdd').onclick = () => { follow(addFlight($('simType').value, $('simRoute').value).id); setMore(false); };
 $('simFast').onclick = () => { S.fast = !S.fast; pressed('simFast', S.fast); };
 

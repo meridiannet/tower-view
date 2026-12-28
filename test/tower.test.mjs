@@ -32,6 +32,14 @@ test('aircraft stay 3 nm or 1,000 ft apart', () => {
   assert.ok(sum / n > 2.5);
 });
 
+test('a chosen type changes only the followed aircraft, at once', () => {
+  const run = page(), keys = () => run("sims.map(ac => ac.key).join()");
+  run('stepAircraft(0.1, 0); S.target = sims[1].id');
+  assert.equal(keys(), 'A20N,B77W,A333');
+  run("setType('A388')"); assert.equal(keys(), 'A20N,A388,A333');
+  run("addFlight('B748', 'over')"); assert.equal(keys(), 'A20N,A388,A333,B748');
+});
+
 test('every file named in the manifest and the settings is there', () => {
   const m = json('pictures/manifest.json'), types = json('settings/aircraft.json').types;
   for (const f of [...m.day, ...m.dusk, ...m.night, m.distance.file, m.lamps]) assert.ok(existsSync(at('pictures/' + f)), f);
