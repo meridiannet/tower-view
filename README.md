@@ -23,7 +23,7 @@ npx wrangler deploy              # goes live
 
 **To do before announcing the site:** remove `X-Robots-Tag` from `public/_headers`, and make this repo public. The page links here for the GPL sources of the models, and until then the link leads nowhere.
 
-New pictures: add the new dated folder, then replace `manifest.json`. Files in dated folders are cached for a year, so never change one in place. The day pictures were added later and lie in a folder of their own.
+New pictures: add the new dated folder, then replace `manifest.json` and remove the old folder. Files in dated folders are cached for a year, so never change one in place.
 
 ## Sources and licences
 

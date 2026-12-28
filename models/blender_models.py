@@ -107,6 +107,15 @@ def to_body(P, N):
     return P, N, [float(kx), float(ky)], float(half)
 
 
+def stretch_wing(P, to):
+    """Lengthen the wing outside 45% of the half span, which is beyond the engines and the tailplane. Sweep and dihedral go on as before."""
+    H = np.abs(P[..., 1]).max(); y0 = 0.45 * H; y = np.abs(P[..., 1])
+    more = np.maximum(y - y0, 0) * (to / 2 - H) / (H - y0)
+    lead = [V[V[:, 0].argmax()] for V in (cut(P, 1, q * H) for q in (0.6, 0.9))]
+    slope = (lead[1] - lead[0]) / (0.3 * H)
+    P[..., 0] += slope[0] * more; P[..., 1] += np.sign(P[..., 1]) * more; P[..., 2] += slope[2] * more
+
+
 def cut(P, axis, at):
     """Points where the triangles cross the plane axis = at."""
     out = []
@@ -166,6 +175,8 @@ def cockpit_lining(P, L, rz):
 def main():
     P, N, kind, obj = collect()
     P, N, scale, r = to_body(P, N)
+    if A["stretch"]:
+        stretch_wing(P, A["stretch"])
     L, c = A["length"], P.mean(1)
     span = float(np.abs(P[..., 1]).max() * 2)
     part = np.ones(len(P), int)
@@ -245,11 +256,13 @@ def main():
     end = cone[cone[:, 0] < cone[:, 0].min() + 0.25]
     xb = round(0.03 * L, 2)
     tube = cut(P, 0, xb); tube = tube[np.abs(tube[:, 1]) < 0.35]
+    # The gear is left out, so its lamps sit under the nose
+    xn = round(0.45 * L - 2.6 * r, 2); under = cut(P, 0, xn); under = under[np.abs(under[:, 1]) < 0.35]
     lamps = {"wingLeft": flip(wingtip), "wingRight": wingtip, "tail": [round(float(end[:, 0].min()), 2), 0, round(float(end[:, 2].mean()), 2)],
              "beaconTop": [xb, 0, round(float(tube[:, 2].max()) + 0.1, 2)], "beaconBottom": [xb, 0, round(float(tube[:, 2].min()) - 0.1, 2)],
              "rearLeft": [round(back, 2), -wingtip[1], wingtip[2]], "rearRight": [round(back, 2), wingtip[1], wingtip[2]],
              "landingLeft": flip([landing[0] + 0.1, *landing[1:]]), "landingRight": [landing[0] + 0.1, *landing[1:]],
-             "nose": [round(0.45 * L - 2.6 * r, 2), 0, round(-rz - 1.3, 2)]}
+             "nose": [xn, 0, round(float(under[:, 2].min()) - 0.1, 2)]}
     info = {"lamps": lamps, "length": float(np.ptp(P[..., 0])), "span": span, "radius": r, "half_height": rz, "scale": scale,
             "fin": {"x": float(root.max()), "c": float(np.ptp(root)), "z": z0, "tipX": float(tip.max()), "tipC": float(np.ptp(tip)), "tipZ": z1},
             "pods": pods, "belly": float(amid[:, 2].min()), "top": float(amid[:, 2].max()),

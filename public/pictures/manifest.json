@@ -1,58 +1,58 @@
 {
  "version": 1,
- "folder": "2026-12-28-1403-draft",
- "quality": "draft",
+ "folder": "2026-12-28-1927-final",
+ "quality": "final",
  "viewpoint": {
   "lat": 47.369759,
   "lon": 8.598976,
   "eye_m": 726.6
  },
  "picture": {
-  "width": 4096,
-  "height": 640,
+  "width": 16384,
+  "height": 2560,
   "top_deg": 10.0,
   "bottom_deg": -46.25,
   "left_edge_azimuth_deg": 0,
-  "tile_width": 512,
+  "tile_width": 2048,
   "haze": "included"
  },
  "day": [
-  "2026-12-28-1734-draft/day-0.webp",
-  "2026-12-28-1734-draft/day-1.webp",
-  "2026-12-28-1734-draft/day-2.webp",
-  "2026-12-28-1734-draft/day-3.webp",
-  "2026-12-28-1734-draft/day-4.webp",
-  "2026-12-28-1734-draft/day-5.webp",
-  "2026-12-28-1734-draft/day-6.webp",
-  "2026-12-28-1734-draft/day-7.webp"
+  "2026-12-28-1927-final/day-0.webp",
+  "2026-12-28-1927-final/day-1.webp",
+  "2026-12-28-1927-final/day-2.webp",
+  "2026-12-28-1927-final/day-3.webp",
+  "2026-12-28-1927-final/day-4.webp",
+  "2026-12-28-1927-final/day-5.webp",
+  "2026-12-28-1927-final/day-6.webp",
+  "2026-12-28-1927-final/day-7.webp"
  ],
  "dusk": [
-  "2026-12-28-1403-draft/dusk-0.webp",
-  "2026-12-28-1403-draft/dusk-1.webp",
-  "2026-12-28-1403-draft/dusk-2.webp",
-  "2026-12-28-1403-draft/dusk-3.webp",
-  "2026-12-28-1403-draft/dusk-4.webp",
-  "2026-12-28-1403-draft/dusk-5.webp",
-  "2026-12-28-1403-draft/dusk-6.webp",
-  "2026-12-28-1403-draft/dusk-7.webp"
+  "2026-12-28-1927-final/dusk-0.webp",
+  "2026-12-28-1927-final/dusk-1.webp",
+  "2026-12-28-1927-final/dusk-2.webp",
+  "2026-12-28-1927-final/dusk-3.webp",
+  "2026-12-28-1927-final/dusk-4.webp",
+  "2026-12-28-1927-final/dusk-5.webp",
+  "2026-12-28-1927-final/dusk-6.webp",
+  "2026-12-28-1927-final/dusk-7.webp"
  ],
  "night": [
-  "2026-12-28-1403-draft/night-0.webp",
-  "2026-12-28-1403-draft/night-1.webp",
-  "2026-12-28-1403-draft/night-2.webp",
-  "2026-12-28-1403-draft/night-3.webp",
-  "2026-12-28-1403-draft/night-4.webp",
-  "2026-12-28-1403-draft/night-5.webp",
-  "2026-12-28-1403-draft/night-6.webp",
-  "2026-12-28-1403-draft/night-7.webp"
+  "2026-12-28-1927-final/night-0.webp",
+  "2026-12-28-1927-final/night-1.webp",
+  "2026-12-28-1927-final/night-2.webp",
+  "2026-12-28-1927-final/night-3.webp",
+  "2026-12-28-1927-final/night-4.webp",
+  "2026-12-28-1927-final/night-5.webp",
+  "2026-12-28-1927-final/night-6.webp",
+  "2026-12-28-1927-final/night-7.webp"
  ],
  "distance": {
-  "file": "2026-12-28-1403-draft/distance.webp",
-  "width": 2048,
-  "height": 320,
+  "file": "2026-12-28-1927-final/distance.webp",
+  "width": 8192,
+  "height": 1280,
   "decode": "v = red*256+green; v = 0 is sky, else metres = 200000 ** ((v-1)/65534); blue = 255 is water"
  },
- "lamps": "2026-12-28-1403-draft/lamps.json",
+ "lamps": "2026-12-28-1927-final/lamps.json",
  "credits": [
   "swisstopo",
   "OpenStreetMap contributors (ODbL)",

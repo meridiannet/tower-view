@@ -339,8 +339,10 @@ if (!gl) document.getElementById('nogl').hidden = false;
 // The sky behind the pictures. Evening: horizon colours measured from the haze
 // in the dusk picture, the rest shaped like a scattering model for a sun 4 deg
 // up. Night: the sky the night picture was lit with (world() in
-// tower/blender_render.py), darker overhead so that stars show. Day: fitted to the
-// rendered day sky, mostly within 10%.
+// tower/blender_render.py), but much darker (NIGHT_SKY; the land gets NIGHT_LAND), and
+// darker still overhead so that stars show. Day: fitted to the
+// rendered day sky (tower/pack.py brightness), mostly within 10%.
+const NIGHT_SKY = 0.040, NIGHT_LAND = 0.26;   // the pictures themselves stay brighter: darker 8-bit ones would show bands
 const GLSL_SKY = `
 uniform vec3 uSun, uMoon, uHazeLight; uniform float uNight, uGlow, uMoonK, uDay;
 vec3 daySky(vec3 d){
@@ -360,7 +362,7 @@ vec3 duskSky(vec3 d){
 }
 vec3 nightSky(vec3 d){
   float low=exp(-5.*max(d.z,0.)), side=.6+.4*dot(d.xy,vec2(-.9962,-.0872));
-  return mix(vec3(.10,.15,.28),vec3(.62,.46,.33),low*side)*.2*vec3(.80,.92,1.15)*mix(.42,1.,low);
+  return mix(vec3(.10,.15,.28),vec3(.62,.46,.33),low*side)*${NIGHT_SKY}*vec3(.80,.92,1.15)*mix(.42,1.,low);
 }
 vec3 skyColor(vec3 d){
   if(uDay>.5) return daySky(d);
@@ -451,12 +453,15 @@ void main(){
 }`],
   // The landscape. On water the picture gives way to the live sky, mirrored by ripples.
   land: [QUAD_VS, `#version 300 es
-precision highp float; in vec2 vP; out vec4 o; uniform float uTime, uAirK, uWaves;
+precision highp float; in vec2 vP; out vec4 o; uniform float uTime, uAirK, uWaves, uTown; uniform sampler2D uStreet;
 ${GLSL_VIEW} ${GLSL_SKY} ${GLSL_LAND} ${GLSL_NOISE}
 void main(){
   vec3 d=normalize(uF+uR*vP.x*uTan.x+uU*vP.y*uTan.y);
   float lod=log2(max(length(dFdx(d)),length(dFdy(d)))*uPic.x/6.28318);
   vec2 p=picturePx(d); vec4 t=land(p,lod); if(t.a<.002) discard;
+  // Night: darker, and with less colour, as the eye sees it. Then the light that street lamps throw on their surroundings
+  vec3 lit=t.rgb; t.rgb=mix(lit,mix(vec3(dot(lit,vec3(.25,.6,.15))),lit,.45)*vec3(.86,.97,1.18)*${NIGHT_LAND.toFixed(2)},uNight);
+  if(uTown>0.) t.rgb+=uTown*texture(uStreet,p/uPic.xy).r*(lit*vec3(.50,.33,.19)+vec3(.007,.0042,.002)*t.a);
   float w=d.z<-.005?smoothstep(.02,.45,waterAt(p)):0.;   // reaches over the shore pixels, where the picture's own, brighter water would show
   if(w>.01){
     float down=-d.z, dist=(${TOWER.eye.toFixed(1)}-(d.x>0.?${LAKES.greifensee}:${LAKES.zurich}))/down; vec2 at=d.xy*dist;
@@ -476,22 +481,29 @@ void main(){
   }
   o=t;
 }`],
-  // Lamps on the ground, from their own buffer, filled once: a small core with a soft glow, smaller and
-  // fainter far away, each a little different. A negative seed marks the warning light: a plain flashing point.
+  // Lights on the ground, from their own buffer, filled once. iSeed tells them apart: 0-1 a street lamp, a small
+  // point; 1-9 a lit window, when zoomed in as wide as
+  // its wall is turned (whole part, in eighths); negative the warning light, a plain flashing point.
   lamps: [`#version 300 es
 in vec4 iAt; in vec4 iCol; in float iSeed;
-${GLSL_VIEW} uniform float uPx,uGain,uAirK,uOn,uTime; flat out vec3 vC; flat out float vSoft;
+${GLSL_VIEW} ${GLSL_LAND} uniform vec2 uRes; uniform float uPx,uGain,uAirK,uOn,uTime; flat out vec3 vC; flat out float vKind,vWide;
 void main(){
-  float z=dot(iAt.xyz,uF), lit=smoothstep(0.,.1,uOn*1.1-iSeed);
-  float near=clamp(pow(1500./iAt.w,.3),.7,1.3), e=iAt.w*uAirK, size=3.; vSoft=step(0.,iSeed);
-  if(iSeed<0.){ lit*=smoothstep(-.3,.3,sin(uTime*6.28318/2.5)); vC=iCol.rgb*.62*pow(iCol.a*exp(-e)*lit*uGain*1e6,.42); }   // 24 slow flashes a minute
-  else { size=10.*near; vC=iCol.rgb*.07*(.5+fract(iSeed*57.3))*pow(iCol.a*exp(-e)*lit*uGain*1e6,.75); }
-  gl_PointSize=size*uPx; gl_Position=z<.05||lit<=0.?vec4(2.,2.,2.,1.):vec4(vec2(dot(iAt.xyz,uR),dot(iAt.xyz,uU))/z/uTan,0.,1.);
+  float z=dot(iAt.xyz,uF), lit=smoothstep(0.,.1,uOn*1.1-fract(max(iSeed,0.))), size=3.*uPx, E=iCol.a*exp(-iAt.w*uAirK)*uGain*1e6; vKind=0.; vWide=1.;
+  if(iSeed<0.){ lit*=smoothstep(-.3,.3,sin(uTime*6.28318/2.5)); vC=iCol.rgb*.62*pow(E*lit,.42); }   // 24 slow flashes a minute
+  else if(iSeed<1.){ vKind=1.; float b=.20*pow(E*lit,.62); b/=1.+b*.3; size=max((2.5+.8*b)*uPx,3.); vC=iCol.rgb*iCol.rgb*b*1.3; }
+  else {
+    // Not on trees: the picture is green there
+    vec2 p=picturePx(iAt.xyz); float k=floor(p.x/uTile.y);
+    vec4 t=textureLod(uDark,vec3((p.x-k*uTile.y+uTile.z)/(uTile.y+2.*uTile.z),p.y/uPic.y,k),1.); if(t.g>max(t.r,t.b)*1.03||t.a<.5) lit=0.;
+    float tall=1.5/iAt.w/uTan.y*uRes.y*.5; size=max(tall,2.4*uPx); vKind=tall>4.*uPx?2.:1.; vWide=.75*floor(iSeed)/8.;   // 1.5 m high
+    float b=.10*pow(E*lit,.5); vC=iCol.rgb*iCol.rgb*b/(1.+b*.9);
+  }
+  gl_PointSize=min(size,40.); gl_Position=z<.05||lit<=0.?vec4(2.,2.,2.,1.):vec4(vec2(dot(iAt.xyz,uR),dot(iAt.xyz,uU))/z/uTan,0.,1.);
 }`, `#version 300 es
-precision highp float; flat in vec3 vC; flat in float vSoft; out vec4 o;
+precision highp float; flat in vec3 vC; flat in float vKind,vWide; out vec4 o;
 void main(){
-  vec2 q=gl_PointCoord*2.-1.; float r=dot(q,q), edge=max(1.-r,0.);
-  o=vec4(vC*edge*mix(1.,exp(-r*11.)+.12*exp(-r*3.),vSoft),1.);
+  vec2 q=gl_PointCoord*2.-1.; float r=dot(q,q);
+  o=vec4(vC*(vKind>1.5?step(abs(q.x),vWide):max(1.-r,0.)*(vKind>.5?exp(-r*3.):1.)),1.);
 }`],
   // Their reflections: a column of glints down the lake, strongest where a flat
   // surface would mirror the lamp, weaker the more a ripple has to tilt.
@@ -506,7 +518,7 @@ void main(){
   if(uWaves<.5) el=min(-(iPar.x+iPar.y)/iAt.w+aPos.y*.008,iAt.z);    // calm lake: only around the mirrored lamp
   vec3 d=vec3(iAt.xy*cos(el),sin(el));
   float z=dot(d,uF); if(z<.05) return;
-  float w=mix(3.4,2.2,aPos.y*.5+.5)*uPx, amp=.38*pow(iCol.a*exp(-iAt.w*uAirK)*lit*uGain*1e6,.42);
+  float w=mix(3.4,2.2,aPos.y*.5+.5)*uPx, amp=.13*pow(iCol.a*exp(-iAt.w*uAirK)*lit*uGain*1e6,.55); amp/=1.+amp*.6;
   gl_Position=vec4(vec2(dot(d,uR),dot(d,uU))/z/uTan+vec2(aPos.x*w*2.4*2./uRes.x,0.),0.,1.);
   vX=aPos.x*2.4; vC=iCol.rgb*amp; vPar=vec4(iAt.w,iPar.xy,iPar.z);
 }`, `#version 300 es
@@ -572,10 +584,10 @@ void main(){
   } else if(part==2 && uSwiss>.5){ vec2 q=abs(vUv.xy); float w=fwidth(vUv.y)*.8+.002; float a1=max(q.x-.088,q.y-.27), a2=max(q.x-.27,q.y-.088); alb=mix(alb,vec3(.85),1.-smoothstep(-w,w,min(a1,a2))); }
   float up=dot(n,uUpB)*.5+.5;
   // Light from the sky above and the land below, as bright as in the pictures; then the low sun and the moon
-  vec3 e=exp(mix(log(mix(vec3(.13,.14,.10),vec3(.30,.40,.60),up)),log(mix(vec3(.026,.024,.020),vec3(.026,.034,.050),up)),uNight));
+  vec3 e=exp(mix(log(mix(vec3(.13,.14,.10),vec3(.30,.40,.60),up)),log(mix(vec3(.026,.024,.020),vec3(.026,.034,.050),up)*${NIGHT_LAND.toFixed(2)}),uNight));
   e=mix(e,mix(vec3(.25,.30,.15),vec3(.35,.50,.75),up),uDay);
   e+=uSunK*mix(vec3(1.9,1.15,.52),vec3(1.9,1.75,1.5),uDay)*max(dot(n,uSunB),0.);
-  e+=uMoonK*uNight*vec3(.030,.034,.042)*max(dot(n,uMoonB),0.);
+  e+=uMoonK*uNight*vec3(.015,.017,.021)*max(dot(n,uMoonB),0.);
   // The aircraft's own lamps on its skin
   for(int i=0;i<8;i++){ vec3 L=uLP[i]-vB; float d2=dot(L,L)+.4; e+=uLC[i]*(max(dot(n,L*inversesqrt(d2)),0.)+.04)/d2; }
   vec3 c=alb*e;
@@ -679,13 +691,13 @@ function instanced(name, buf, fields, each = 1) {
 // Every size and name comes from there; the final render is four times as wide.
 // ---------------------------------------------------------------------------
 const GUTTER = 8;               // each tile carries a strip of its neighbours, so filtering leaves no seams
-const land = { state: 'loading', pic: null, day: null, dusk: null, dark: null, has: {}, dist: null, far: null, water: null, dw: 0, dh: 0, skyline: null, lamps: null, glints: null };
+const land = { state: 'loading', pic: null, day: null, dusk: null, dark: null, has: {}, dist: null, far: null, water: null, dw: 0, dh: 0, skyline: null, lamps: null, glints: null, street: null };
 
 function emptyLand() {
   Object.assign(land, { state: 'loading', day: null, has: {}, far: null, skyline: null, lamps: null, glints: null });
   const blank = new Uint8Array(4);
   for (const k of ['dusk', 'dark']) { land[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land[k]); gl.texImage3D(gl.TEXTURE_2D_ARRAY, 0, gl.RGBA8, 1, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank); }
-  land.dist = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, land.dist); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank);
+  for (const k of ['dist', 'street']) { land[k] = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, land[k]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, blank); }
 }
 async function asset(name, as, cache = 'default') {
   const res = await fetch(SOURCES.assets + name, { cache });
@@ -740,20 +752,109 @@ function inFront(P) {
 }
 const skylineAt = az => land.skyline ? land.skyline[Math.floor((((az - land.pic.left_edge_azimuth_deg) / 360 % 1 + 1) % 1) * land.dw) % land.dw] : 0;
 
-const lampColor = kelvin => kelvin < 2600 ? [1, 0.55, 0.2] : [1, 0.76, 0.48];
+// Colours vary a little; the list only knows old yellow lamps and LED
+const lampColor = (kelvin, x) => kelvin < 2600 ? [1, mix(0.46, 0.6, x), mix(0.13, 0.26, x)] : x < 0.55 ? [1, 0.74, 0.45] : x < 0.85 ? [1, 0.86, 0.66] : [0.88, 0.95, 1];
+const windowColor = x => x < 0.7 ? [1, 0.68, 0.36] : x < 0.96 ? [1, 0.84, 0.6] : [0.62, 0.78, 1];
 async function loadLamps(name) {
-  const list = (await asset(name, 'json')).lamps, rnd = rng(8600), n = list.length + 1, out = new Float32Array(n * 9), glints = [];
-  list.forEach(([az, el, d, cd, kelvin], i) => {
-    // The list gives what a lamp sends downwards; towards a viewer far off at the side it is much less
-    const lux = cd * LAMP_SIDEWAYS / (d * d), c = lampColor(kelvin), seed = rnd();
-    out.set([...azEl(az, el), d, ...c, lux, seed], i * 9);
+  const list = (await asset(name, 'json')).lamps, rnd = rng(8600), out = [], glints = [];
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rnd())) * Math.cos(2 * Math.PI * rnd());
+  const at = ([az, el, d]) => azEl(az, el).map(v => v * d);
+  list.forEach((lamp, i) => {
+    let P = at(lamp); const [, , , cd, kelvin, real] = lamp, next = list[i + 1];
+    if (!real) {
+      // Invented lamps stand evenly along their road, one after the other in the list: leave some out, slide the others
+      if (rnd() < 0.15) return;
+      const Q = next && !next[5] && at(next);
+      if (Q && len(lin(Q, 1, P, -1)) < 70) { const M = lin(P, 1, lin(Q, 1, P, -1), rnd() * 0.8), j = distIndex(azOf(M), elOf(M)); if (j >= 0 && !land.water[j] && inFront(M)) P = M; }
+    }
+    const d = len(P), az = azOf(P), el = elOf(P), seed = rnd(), c = lampColor(kelvin, rnd());
+    // The list gives what a lamp sends downwards; towards a viewer far off at the side it is much less,
+    // and very different from lamp to lamp: shades, trees and walls are in the way
+    const lux = cd * LAMP_SIDEWAYS / (d * d) * clamp(Math.exp(1.15 * gauss() - 0.5), 0.03, 9);
+    out.push(...azEl(az, el), d, ...c, lux, seed);
     const g = glintOf(az, el, d); if (g) glints.push({ rank: lux / (g.above + 12), v: [Math.sin(az * DEG), Math.cos(az * DEG), g.top * DEG, d, ...c, lux, g.eye, g.above, seed] });
   });
-  const m = TV_MAST; out.set([...azEl(m.az, m.el), m.d, ...RED, m.cd / (m.d * m.d), -0.001], list.length * 9);
+  const m = TV_MAST, windows = litWindows(streetLight(out));
+  const all = new Float32Array(out.length + windows.length + 9);
+  all.set(out); all.set(windows, out.length); all.set([...azEl(m.az, m.el), m.d, ...RED, m.cd / (m.d * m.d), -0.001], all.length - 9);
   const upload = data => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); return b; };
-  land.lamps = { va: instanced('lamps', upload(out), [['iAt', 4], ['iCol', 4], ['iSeed', 1]], 0), n };
+  land.lamps = { va: instanced('lamps', upload(all), [['iAt', 4], ['iCol', 4], ['iSeed', 1]], 0), n: all.length / 9, windows: windows.length / 9 };
   const best = glints.sort((a, b) => b.rank - a.rank).slice(0, GLINT_MAX);
   land.glints = { va: instanced('glints', upload(new Float32Array(best.flatMap(g => g.v))), [['iAt', 4], ['iCol', 4], ['iPar', 3]]), n: best.length };
+}
+// How much light the street lamps together throw on each part of the land, 0 to 1: lamps per 100 m square, blurred,
+// looked up for every second pixel of the distance image. So a town glows as a whole and the hill in front stays dark.
+function streetLight(lamps) {
+  const N = 320, CELL = 100, cell = (x, y) => { const i = Math.floor(x / CELL) + N / 2, j = Math.floor(y / CELL) + N / 2; return i > 1 && j > 1 && i < N - 2 && j < N - 2 ? j * N + i : 0; };
+  let grid = new Float32Array(N * N);
+  for (let i = 0; i < lamps.length; i += 9) grid[cell(lamps[i] * lamps[i + 3], lamps[i + 1] * lamps[i + 3])]++;
+  grid[0] = 0;
+  for (const step of [1, N, 1, N, 1, N]) { const g = new Float32Array(N * N); for (let i = N; i < g.length - N; i++) g[i] = (grid[i - step] + grid[i] + grid[i + step]) / 3; grid = g; }
+  const w = land.dw >> 1, h = land.dh >> 1, p = land.pic, px = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const el = (p.top_deg - (y + 0.5) / h * (p.top_deg - p.bottom_deg)) * DEG, flat = Math.cos(el);
+    for (let x = 0; x < w; x++) {
+      const i = y * 2 * land.dw + x * 2, r = land.far[i] * flat; if (!r || land.water[i]) continue;
+      const az = (p.left_edge_azimuth_deg + (x + 0.5) / w * 360) * DEG;
+      px[y * w + x] = 255 * (1 - Math.exp(-grid[cell(r * Math.sin(az), r * Math.cos(az))] / 2.5));
+    }
+  }
+  gl.deleteTexture(land.street); land.street = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, land.street);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, px); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+  for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return px;
+}
+// Lit windows, in storeys and even columns on the house walls. A wall is where the distance image stays equally far
+// from one row to the next (a roof or the ground does not). Upright runs in neighbouring columns make a wall,
+// split where it turns a corner. Only where street lamps are near; the shader leaves out what is green (trees).
+function litWindows(street) {
+  const { far, water, dw: w, dh: h, pic: p } = land, out = [], rnd = rng(77), rowDeg = (p.top_deg - p.bottom_deg) / h, step = 2 * Math.PI / w;
+  const cosE = [], tanE = []; for (let y = 0; y < h; y++) { const e = (p.top_deg - (y + 0.25) * rowDeg) * DEG; cosE.push(Math.cos(e)); tanE.push(Math.tan(e)); }
+  const azAt = x => p.left_edge_azimuth_deg * DEG + (x + 0.25) * step, first = Math.max(1, Math.floor((p.top_deg - 4) / rowDeg)), last = Math.min(h - 1, Math.floor((p.top_deg + 30) / rowDeg));
+  let open = [];
+  for (let x = 0; x < w; x++) {
+    const runs = [];
+    for (let y = first, y0 = -1, sum = 0; y < last; y++) {
+      const i = y * w + x, r = far[i] * cosE[y], r2 = far[i + w] * cosE[y + 1];
+      const same = r > 0 && !water[i] && street[(y >> 1) * (w >> 1) + (x >> 1)] > 8 && Math.abs(r2 - r) < r * (step * 0.3 + 0.0002);
+      if (same) { if (y0 < 0) { y0 = y; sum = 0; } sum += r; }
+      else if (y0 >= 0) { const m = sum / (y - y0); runs.push({ y0, y1: y, r: m, P: [m * Math.sin(azAt(x)), m * Math.cos(azAt(x))] }); y0 = -1; }
+    }
+    const next = [];
+    for (const run of runs) {
+      let k = -1, best = 0.4;   // the wall to the left that shares most of its height with this one
+      open.forEach((wall, i) => {
+        const q = wall[wall.length - 1]; if (Math.abs(q.r - run.r) > run.r * step * 3) return;
+        const shared = (Math.min(q.y1, run.y1) - Math.max(q.y0, run.y0)) / (Math.max(q.y1, run.y1) - Math.min(q.y0, run.y0)); if (shared > best) { best = shared; k = i; }
+      });
+      const wall = k < 0 ? [] : open.splice(k, 1)[0]; wall.push(run); next.push(wall);
+    }
+    for (const wall of open) flats(wall);
+    open = next;
+  }
+  for (const wall of open) flats(wall);
+  return out;
+
+  function flats(wall) {
+    const n = wall.length, A = wall[0], B = wall[n - 1], px = A.r * step, dx = B.P[0] - A.P[0], dy = B.P[1] - A.P[1], L = Math.hypot(dx, dy);
+    if (n > 2) {   // the point furthest from the straight line between both ends is a corner
+      let far = 0, at = 0; wall.forEach((q, i) => { const d = Math.abs((q.P[0] - A.P[0]) * dy - (q.P[1] - A.P[1]) * dx) / (L || 1); if (d > far) { far = d; at = i; } });
+      if (far > Math.max(1.2, px * 0.6)) { flats(wall.slice(0, at + 1)); flats(wall.slice(at)); return; }
+    }
+    const mid = v => v.sort((a, b) => a - b)[v.length >> 1], top = mid(wall.map(q => q.r * tanE[q.y0])) + px / 2, foot = mid(wall.map(q => q.r * tanE[q.y1])) - px / 2;
+    const across = n * px, W = Math.max(L + px, across), t = n > 2 ? [dx / L, dy / L] : [A.P[1] / A.r, -A.P[0] / A.r];
+    if (top - foot < 2.4 || W < 3 || across / W < 0.25) return;
+    const cols = Math.floor((W - 0.8) / 2.8), rows = Math.floor((top - foot - 0.2) / 2.8), gap = W / cols, c = [(A.P[0] + B.P[0]) / 2, (A.P[1] + B.P[1]) / 2];
+    const awake = 0.06 + 0.4 * rnd() * rnd(), shape = clamp(Math.round(8 * across / W), 1, 8);
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+      if (rnd() > awake) continue;
+      const u = (i + 0.5) * gap - W / 2, z = top - 1.5 - 2.8 * j, q = wall[clamp(Math.floor((i + 0.5) / cols * n), 0, n - 1)];
+      if (z + 0.7 > q.r * tanE[q.y0] + px / 2 || z - 0.7 < q.r * tanE[q.y1] - px / 2) continue;   // hidden here, or above a slanting edge
+      const P = [c[0] + t[0] * u, c[1] + t[1] * u, z], d = len(P);
+      out.push(...norm(P), d, ...windowColor(rnd()), 40 * Math.exp(0.6 * (rnd() + rnd() + rnd() - 1.5)) / (d * d), shape + rnd() * 0.99);
+    }
+  }
 }
 const LAMP_SIDEWAYS = 0.12, GLINT_MAX = 1600;
 // Red warning light at the top of the Uetliberg TV tower: place from the house model, brightness and flashing invented.
@@ -775,7 +876,7 @@ async function loadLand() {
   try {
     const m = await asset('manifest.json', 'json', 'no-cache');
     if (m.version !== 1) throw new Error('unknown manifest version ' + m.version);
-    land.pic = m.picture; land.dayFiles = m.day;
+    land.pic = m.picture; land.dayFiles = m.day; $('dayBtn').hidden = !m.day;   // sets from before the day picture have none
     if (m.credits && m.credits.length) {
       const osm = s => /openstreetmap/i.test(s) ? `<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">${esc(s)}</a>` : esc(s);
       $('mapCredit').innerHTML = m.credits.map(osm).join(', ');
@@ -793,6 +894,7 @@ async function loadLand() {
 // The day picture is only fetched when it is asked for
 async function loadDay() {
   if (land.has.day) return;
+  if (!land.dayFiles) { setSun(null); return; }  // ?sun=42 with a set that has no day picture
   try { await loadTiles('day', land.dayFiles, land.pic); }
   catch (e) { console.error('Day picture:', e); if (dayOn()) setSun(null); return; }
   skyState(performance.now(), true); dropExposure();
@@ -811,6 +913,7 @@ function bindLand() {
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D_ARRAY, daylight() ? land.day : land.dusk);   // by day in place of the evening one
   gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, land.dark);
   gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, land.dist);
+  gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, land.street);
   gl.activeTexture(gl.TEXTURE0);
 }
 
@@ -839,9 +942,10 @@ function expose(now) {
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2) * view.quality;
   const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
-  // Smooth outlines of the aircraft. Costly, so with the waves off on a fine screen only while one is large enough to show it
+  // Smooth outlines of the aircraft. Costly, so with the waves off on a fine screen
+  // only while one is large enough to show it, and then 2x: hardly different from 4x, for a third of the extra work
   const cssPx = ac => { const g = geometry(ac.key); return Math.max(g.L, g.span) / len(ac.P) / view.tanY * canvas.clientHeight / 2; };
-  const smoothed = waves || dpr < 1.5 || visible().some(ac => cssPx(ac) > (view.smoothed ? 30 : 45) && partlyVisible(ac));
+  const smoothed = waves || dpr < 1.5 ? 4 : visible().some(ac => cssPx(ac) > (view.smoothed ? 30 : 45) && partlyVisible(ac)) ? 2 : 0;
   const sameSize = w === view.w && h === view.h;
   if (target && sameSize && smoothed === view.smoothed) return;
   Object.assign(view, { w, h, dpr, smoothed, px: dpr * clamp(Math.min(w, h) / dpr / 820, 0.72, 1.5) });
@@ -849,7 +953,7 @@ function resize() {
   if (target) { gl.deleteFramebuffer(target.ms); gl.deleteFramebuffer(target.fb); gl.deleteTexture(target.tex); target.rbs.forEach(r => gl.deleteRenderbuffer(r)); }
   const make = (fmt) => {
     const color = fmt ? gl.RGBA16F : gl.RGBA8;
-    const samples = !smoothed ? 0 : Math.min(4, (gl.getInternalformatParameter(gl.RENDERBUFFER, color, gl.SAMPLES) || [0])[0] || 0);
+    const samples = Math.min(smoothed, (gl.getInternalformatParameter(gl.RENDERBUFFER, color, gl.SAMPLES) || [0])[0] || 0);
     const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex); gl.texStorage2D(gl.TEXTURE_2D, 1, color, w, h);
     for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     for (const k of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, k, gl.CLAMP_TO_EDGE);
@@ -1438,7 +1542,7 @@ function drawMesh(ac, skin, W, H) {
 function drawGround(which, now) {
   const b = land[which]; if (!b || lampsOn <= 0 || (which === 'glints' && !streetLamps)) return;
   const { p, u } = prog[which]; gl.useProgram(p); gl.bindVertexArray(b.va); camUniforms(u);
-  if (which === 'glints') landUniforms(u);
+  landUniforms(u);
   gl.uniform2f(u.uRes, view.w, view.h); gl.uniform1f(u.uPx, view.px); gl.uniform1f(u.uGain, Math.min(zoomGain, 3));
   gl.uniform1f(u.uAirK, airK); gl.uniform1f(u.uOn, lampsOn); gl.uniform1f(u.uTime, now / 1000 % 3600); gl.uniform1f(u.uWaves, waves ? 1 : 0);
   if (which === 'lamps') gl.drawArrays(gl.POINTS, streetLamps ? 0 : b.n - 1, streetLamps ? b.n : 1);   // the last one is the warning light
@@ -1474,6 +1578,7 @@ function draw(now) {
   if (landDrawn()) {
     const { p, u } = prog.land; gl.useProgram(p); gl.bindVertexArray(vao.land); camUniforms(u); skyUniforms(u); landUniforms(u);
     gl.uniform1f(u.uTime, now / 1000 % 3600); gl.uniform1f(u.uAirK, airK); gl.uniform1f(u.uWaves, waves ? 1 : 0);
+    gl.uniform1i(u.uStreet, 4); gl.uniform1f(u.uTown, streetLamps ? lampsOn * night : 0);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     gl.blendFunc(gl.ONE, gl.ONE); drawGround('glints', now); drawGround('lamps', now);
   }
@@ -1761,7 +1866,7 @@ function pan(dx, dy) {
 }
 const KEYS = {
   ArrowLeft: () => pan(-1, 0), ArrowRight: () => pan(1, 0), ArrowUp: () => pan(0, 1), ArrowDown: () => pan(0, -1), '+': () => zoomBy(1.25), '=': () => zoomBy(1.25), '-': () => zoomBy(0.8),
-  f: () => $('followBtn').click(), n: () => setNames(!namesOn), d: () => setSun(dayOn() ? null : DAY_LIGHT.sunEl), t: () => setStreetLamps(!streetLamps), w: () => setWaves(!waves), l: () => setExposure(!expo.on), m: () => setSound(!audio.on), s: () => { snap = true; },
+  f: () => $('followBtn').click(), n: () => setNames(!namesOn), d: () => { if (land.dayFiles) setSun(dayOn() ? null : DAY_LIGHT.sunEl); }, t: () => setStreetLamps(!streetLamps), w: () => setWaves(!waves), l: () => setExposure(!expo.on), m: () => setSound(!audio.on), s: () => { snap = true; },
 };
 addEventListener('keydown', e => {
   if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest && e.target.closest('input, select')) return;

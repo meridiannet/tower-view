@@ -20,7 +20,8 @@ REPO = "https://raw.githubusercontent.com/Flightradar24/fr24-3d-models/dd5326769
 OUT = HERE.parent / "public" / "models"
 MAX_TRIANGLES = 40_000
 
-# Source file, then published figures in metres: length, span, height of the fuselage / 2, engine y positions, engine radius
+# Source file, then published figures in metres: length, span, height of the fuselage / 2, engine y positions, engine radius,
+# and the span to stretch the outer wing to, if the source is a version with a shorter wing
 MODELS = {
     "a318": ("a318/a318", 31.44, 34.1, 2.07, [5.75], 1.1),
     "a319": ("a319/a319", 33.84, 34.1, 2.07, [5.75], 1.1),
@@ -42,6 +43,7 @@ MODELS = {
     "b764": ("b764/767-400", 61.37, 51.92, 2.7, [7.9], 1.45),
     "b772": ("b772/777", 63.73, 60.93, 3.1, [9.8], 2.0),
     "b773": ("b773/777-300", 73.86, 60.93, 3.1, [9.8], 2.0),
+    "b77w": ("b773/777-300", 73.86, 60.93, 3.1, [9.8], 2.0, 64.8),
     "b788": ("b788/787", 56.72, 60.12, 2.97, [9.7], 1.8),
     "b789": ("b789/787-900", 62.81, 60.12, 2.97, [9.7], 1.8),
     "bcs1": ("cs100/cs100", 35.0, 35.1, 1.85, [5.6], 1.2),
@@ -68,10 +70,11 @@ def fetch(path, to):
 
 
 def convert(name):
-    path, length, span, radius, engines, engine_r = MODELS[name]
+    path, length, span, radius, engines, engine_r, *stretch = MODELS[name]
     blend = fetch(f"source/{path}.blend", SOURCE / name / f"{name}.blend")
     args = {"name": name, "out": str(OUT / f"{name}.glb"), "length": length, "span": span, "radius": radius,
-            "engines": engines, "engine_r": engine_r, "max_triangles": MAX_TRIANGLES}
+            "engines": engines, "engine_r": engine_r, "max_triangles": MAX_TRIANGLES,
+            "stretch": stretch[0] if stretch else None}
     # The files come from the internet: scripts inside them stay switched off
     done = subprocess.run([BLENDER, "-b", "--factory-startup", "--disable-autoexec", "--python-exit-code", "1", str(blend),
                            "-P", str(HERE / "blender_models.py"), "--", json.dumps(args)], capture_output=True, text=True)
