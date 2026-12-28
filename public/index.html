@@ -102,6 +102,39 @@
     padding: 0 6px; border-radius: 3px; background: rgba(4, 7, 13, 0.45);
     font-size: 12px; line-height: 1.5; color: rgba(230, 238, 242, 0.9); text-shadow: 0 0 6px var(--night), 0 0 2px var(--night);
   }
+  #moreBtn { display: none; }
+
+  /* Phones: one row of places to look at; flights and view options wait behind the More button */
+  @media (max-width: 700px), (max-height: 500px) {
+    :root { --pad: 14px; --strip-h: 40px; }
+    body { font-size: 14px; }
+    button, select { padding: 0 11px; }
+    .top { gap: 8px; padding-bottom: 24px; }
+    .top b { font-size: 16px; }
+    #times { margin-left: auto; }
+    #flights { order: 1; width: 100%; max-width: 420px; }
+    #simType { width: 112px; }
+    #simRoute { flex: 1; min-width: 0; }
+    #flights::after { content: ''; width: 100%; order: 1; }   /* the two buttons go on the next row */
+    #flights button { order: 2; }
+    #feed { order: 2; }
+    #feed:empty { display: none; }
+    .bottom { gap: 8px; padding: 40px var(--pad) calc(64px + env(safe-area-inset-bottom)); }
+    .info { flex-direction: column; align-items: stretch; gap: 4px; }
+    .caption h1 { font-size: 26px; margin-bottom: 4px; }
+    .caption .flight { font-size: 15px; }
+    .caption .evidence { display: none; }
+    .others, #places { flex-flow: row nowrap; align-items: center; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+    .others { gap: 16px; }
+    .others button { min-height: 40px; padding: 0; }
+    .others button, #places button { white-space: nowrap; flex-shrink: 0; }
+    .controls { flex-wrap: nowrap; gap: 6px; }
+    #places { min-width: 0; }
+    #moreBtn { display: block; order: 1; margin-left: auto; flex-shrink: 0; align-self: flex-end; }
+    #credit { font-size: 11px; line-height: 1.4; }
+    body:not(.more) .extra, body.more .info, body.more #places { display: none; }
+  }
+  @media (max-height: 500px) { .bottom { padding-bottom: calc(40px + env(safe-area-inset-bottom)); } }
   #nogl { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 30px; text-align: center; background: var(--night); }
 </style>
 </head>
@@ -111,7 +144,7 @@
 
 <div class="top chrome">
   <b>Loorenkopf tower</b>
-  <div class="group" role="group" aria-label="Simulated flights">
+  <div class="group extra" id="flights" role="group" aria-label="Simulated flights">
     <select id="simType" aria-label="Aircraft type"></select>
     <select id="simRoute" aria-label="Route"></select>
     <button type="button" id="simAdd">Add flight</button>
@@ -131,14 +164,14 @@
     <ul class="others" id="others" aria-label="Aircraft in view of the tower"></ul>
   </div>
   <div class="controls">
-    <div class="group" role="group" aria-label="Where to look">
+    <div class="group" id="places" role="group" aria-label="Where to look">
       <button type="button" id="followBtn" aria-pressed="false">Follow aircraft</button>
       <button type="button" data-look="254,0,34">Uetliberg</button>
       <button type="button" data-look="217,-1,40">Lake</button>
       <button type="button" data-look="166,1.5,34">Mountains</button>
       <button type="button" data-look="338,-1,26">Airport</button>
     </div>
-    <div class="group" role="group" aria-label="View options">
+    <div class="group extra" role="group" aria-label="View options">
       <button type="button" id="namesBtn" aria-pressed="false" title="Names of stars and planets (N)">Names</button>
       <button type="button" id="lampsBtn" aria-pressed="true" title="Street lamps and their reflections in the lake (T)">Street lamps</button>
       <button type="button" id="wavesBtn" aria-pressed="true" title="Waves on the lakes and twinkling stars. Off: calm water, steady stars, and the view is only redrawn when something moves, which saves power (W)">Waves</button>
@@ -147,6 +180,7 @@
       <button type="button" id="saveBtn" title="Save this view as a picture (S)">Save picture</button>
       <button type="button" id="fullBtn" aria-pressed="false">Full screen</button>
     </div>
+    <button type="button" id="moreBtn" aria-pressed="false" title="Flights and view options">More</button>
   </div>
   <canvas id="strip" aria-hidden="true"></canvas>
 </div>

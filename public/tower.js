@@ -1654,7 +1654,7 @@ canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(-e.d
 const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
 $('simType').innerHTML = SIM_KEYS.map(k => `<option value="${k}">${SHAPES[k][1]}</option>`).join('');
 $('simRoute').innerHTML = Object.entries(ROUTES).map(([k, r]) => `<option value="${k}">${r.label}</option>`).join('');
-$('simAdd').onclick = () => follow(addFlight($('simType').value, $('simRoute').value).id);
+$('simAdd').onclick = () => { follow(addFlight($('simType').value, $('simRoute').value).id); setMore(false); };
 $('simFast').onclick = () => { S.fast = !S.fast; pressed('simFast', S.fast); };
 
 // ---------- Time of day ----------
@@ -1668,6 +1668,8 @@ $('times').onclick = e => { const b = e.target.closest('button'); if (b) setSun(
 setSun(forcedSun);
 
 // ---------- View options ----------
+function setMore(on) { document.body.classList.toggle('more', on); pressed('moreBtn', on); }   // narrow screens only
+$('moreBtn').onclick = () => setMore(!document.body.classList.contains('more'));
 function setNames(on) { namesOn = on; pressed('namesBtn', on); }
 function setStreetLamps(on) { streetLamps = on; pressed('lampsBtn', on); dropExposure(); }
 function setWaves(on) { waves = on; pressed('wavesBtn', on); dropExposure(); }
