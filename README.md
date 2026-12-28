@@ -5,6 +5,7 @@ The view from the Loorenkopf tower near Zurich, from dusk to night, with simulat
 A static page: `public/` is served as it is by Cloudflare Workers static assets, without any Worker code.
 
 ```bash
+npm ci                           # once: installs the locked wrangler version
 npx wrangler dev --port 8790     # try it on http://localhost:8790 (?sun=-14 shows night, ?sun=-4 dusk)
 node --test test/                # spacing of the aircraft, missing files
 npx wrangler deploy              # goes live
