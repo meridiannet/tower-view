@@ -1391,7 +1391,7 @@ function stepAircraft(dt, now) {
 // Camera: a free head. It turns by the shortest rotation, so an aircraft
 // passing straight overhead doesn't spin the view, then rolls level again.
 // ---------------------------------------------------------------------------
-const cam = { f: azEl(240, 1.5), r: null, u: null, fov: 46, mode: 'free', look: null, since: 0, zoom: 52 / 46 };
+const cam = { f: azEl(240, 1.5), r: null, u: null, fov: 46, mode: 'free', look: null, since: 0, zoom: 52 / 46, base: 52 };
 function levelCam() { cam.r = norm(cross(cam.f, [0, 0, 1])); cam.u = cross(cam.r, cam.f); }
 levelCam();
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -1426,20 +1426,21 @@ function chooseTarget(now) {
 }
 // The pictures end below; keep the edge of the screen above that
 const lowest = () => (land.pic ? land.pic.bottom_deg : -40) + Math.atan(view.tanY) / DEG + 0.5;
+// How wide the view is by itself when following: the aircraft fills about a quarter
+const autoFov = ac => { const g = geometry(ac.key); return clamp(Math.max(g.L, g.span) / len(ac.P) / DEG / 0.27, 7, 50); };
 function stepCamera(dt, now) {
   const tgt = chooseTarget(now);
   let goal = 52;
   if (cam.mode === 'follow' && tgt) {
-    const d = len(tgt.P), rate = calm.matches ? 60 : 2.2 + 16 * smooth(0.6, 3.2, (now - cam.since) / 1000);
+    const rate = calm.matches ? 60 : 2.2 + 16 * smooth(0.6, 3.2, (now - cam.since) / 1000);
     turnTo(norm(tgt.P), 1 - Math.exp(-dt * rate));
-    const g = geometry(tgt.key);
-    goal = clamp(Math.max(g.L, g.span) / d / DEG / 0.27, 7, 50);
+    goal = autoFov(tgt);
   } else if (cam.look) {
     turnTo(cam.look, calm.matches ? 1 : 1 - Math.exp(-dt * 3));
     if (dot(cam.look, cam.f) > 0.999999) cam.look = null;
   }
   levelRoll(cam.mode === 'follow' ? 1.4 : 7, dt);
-  goal = clamp(goal / cam.zoom, 1.5, 85);
+  cam.base = goal; goal = clamp(goal / cam.zoom, 1.5, 85);
   cam.fov = Math.exp(mix(Math.log(cam.fov), Math.log(goal), 1 - Math.exp(-dt * (cam.zooming > now ? 12 : expo.on ? 5 : 1.8))));
   if (expo.on && Math.abs(cam.fov / goal - 1) < 0.004) cam.fov = goal;   // settle, so the exposure can start
   const under = lowest() - elOf(cam.f); if (under > 0) rotateCam(cam.r, under * DEG);
@@ -1822,8 +1823,14 @@ function drawStrip(tgt) {
 // ---------------------------------------------------------------------------
 // Looking around
 // ---------------------------------------------------------------------------
-function setMode(m) { cam.mode = m; if (m === 'follow') { if (expo.on) setExposure(false); cam.since = performance.now(); cam.look = null; } $('followBtn').setAttribute('aria-pressed', String(m === 'follow')); }
-function follow(id) { S.target = id; S.pinned = true; cam.zoom = 1; setMode('follow'); }
+// Leaving an aircraft keeps the view as wide as it is
+function setMode(m) { if (m === 'free' && cam.mode === 'follow') { cam.base = 52; cam.zoom = 52 / cam.fov; } cam.mode = m; if (m === 'follow') { if (expo.on) setExposure(false); cam.since = performance.now(); cam.look = null; } $('followBtn').setAttribute('aria-pressed', String(m === 'follow')); }
+// With `least`, the view stays as narrow as it is, but at least that much zoomed in
+function follow(id, least) {
+  const ac = least !== undefined && visible().find(a => a.id === id);
+  if (ac) cam.base = autoFov(ac);
+  S.target = id; S.pinned = true; cam.zoom = ac ? Math.max(least, cam.base / cam.fov) : 1; setMode('follow');
+}
 function lookAt(az, el, fov = 52) { setMode('free'); cam.zoom = 52 / fov; cam.look = azEl(az, el); }
 $('followBtn').onclick = () => { S.pinned = false; cam.zoom = 1; setMode('follow'); };
 document.querySelectorAll('[data-look]').forEach(b => { b.onclick = () => lookAt(...b.dataset.look.split(',').map(Number)); });
@@ -1834,8 +1841,8 @@ strip.onclick = e => {
   for (const ac of visible()) { const d = Math.hypot(stripX(azOf(ac.P), r.width) - x, base - clamp(elevationOf(ac), 0, 90) / 90 * (base - 3) - y); if (d < bd) { bd = d; hit = ac; } }
   if (hit) follow(hit.id); else lookAt(x / r.width * 360, clamp((base - y) / (base - 3) * 90, 0, 85));
 };
-const touches = new Map(); let moved = 0, pinch = 0;
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 1) moved = 0; pinch = 0; });
+const touches = new Map(); let moved = 0, pinch = 0, pinched = false;
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); touches.set(e.pointerId, [e.clientX, e.clientY]); if (touches.size === 1) { moved = 0; pinched = false; } pinch = 0; });
 canvas.addEventListener('pointermove', e => {
   mouse = e.pointerType === 'mouse' ? [e.clientX, e.clientY] : null;
   const p = touches.get(e.pointerId); if (!p) return;
@@ -1843,10 +1850,10 @@ canvas.addEventListener('pointermove', e => {
   moved += Math.abs(dx) + Math.abs(dy);
   if (touches.size === 2) {
     const [a, b] = [...touches.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
-    if (pinch) zoomBy(d / pinch); pinch = d; return;
+    if (pinch) zoomBy(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; pinched = true; return;
   }
-  if (moved < 6 || touches.size > 1) return;
-  if (cam.mode === 'follow') { setMode('free'); cam.zoom = 52 / cam.fov; }
+  if (moved < 6 || touches.size > 1 || pinched) return;   // the last finger of a pinch does not drag
+  if (cam.mode === 'follow') setMode('free');
   canvas.classList.add('dragging'); cam.look = null;
   const k = 2 * view.tanY / canvas.clientHeight, el = elOf(cam.f);
   rotateCam([0, 0, 1], dx * k / Math.max(Math.cos(el * DEG), 0.15));
@@ -1854,14 +1861,20 @@ canvas.addEventListener('pointermove', e => {
 });
 const lift = e => {
   if (touches.has(e.pointerId) && touches.size === 1 && moved < 6 && e.type === 'pointerup') {
-    const ac = nearestTo(e.clientX, e.clientY, e.pointerType === 'mouse' ? 44 : 60); if (ac) follow(ac.id);
+    const ac = nearestTo(e.clientX, e.clientY, e.pointerType === 'mouse' ? 44 : 60); if (ac) follow(ac.id, 1);
   }
   touches.delete(e.pointerId); pinch = 0; if (!touches.size) canvas.classList.remove('dragging');
 };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
 canvas.addEventListener('pointerleave', () => { mouse = null; });
-function zoomBy(k) { cam.zoom = clamp(cam.zoom * k, 0.4, 12); cam.zooming = performance.now() + 400; }
-canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016))); }, { passive: false });
+// Zooming in on an aircraft follows it, otherwise it flies out of the narrow view
+function zoomBy(k, x, y) {
+  const ac = k > 1 && x !== undefined && cam.mode === 'free' && !expo.on && nearestTo(x, y, 60);
+  if (ac) follow(ac.id, 0);
+  if (cam.mode === 'follow') S.pinned = true;
+  cam.zoom = clamp(cam.zoom * k, cam.base / 85, cam.base / 1.5); cam.zooming = performance.now() + 400;
+}
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomBy(Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0016)), e.clientX, e.clientY); }, { passive: false });
 
 // ---------- Flights ----------
 const pressed = (id, on) => $(id).setAttribute('aria-pressed', String(on));
