@@ -182,8 +182,6 @@ const SHAPE_ALIAS = {
   AT45: 'AT76', AT46: 'AT76', DH8A: 'DH8D', DH8C: 'DH8D', C172: '~light', C152: '~light', C182: '~light',
   DA40: '~light', DV20: '~light', P28A: '~light', SR20: '~light', SR22: '~light',
 };
-const HELI_CODES = /^(EC\d|H1[2-7]|A109|A139|A169|A189|AS3|AS5|B06|B407|B429|R22|R44|R66|S76|BK17|GAZL|ALO)/;
-
 // Fin colours by ICAO airline prefix, linear RGB. Only a tint: no logos except the Swiss cross and Emirates' flag tail (drawn in the mesh shader).
 const LIVERY = {
   SWR: [0.62, 0.012, 0.016], EDW: [0.55, 0.015, 0.05], OAW: [0.5, 0.02, 0.1], DLH: [0.006, 0.014, 0.07], AUA: [0.6, 0.02, 0.02],
@@ -1202,7 +1200,8 @@ const geometry = key => geoCache[key] || (geoCache[key] = modelGeometry(key));
 const meshFor = key => { const g = geometry(key); return meshCache[key] || (meshCache[key] = g.model ? (g.model.va || (g.model.va = uploadModel(g.model))) : buildMesh(g)); };
 
 // ---------------------------------------------------------------------------
-// Aircraft. All are simulated and run along a path.
+// Aircraft. Here all are simulated and run along a path; where they come from is
+// decided by `flights`, see below.
 // ---------------------------------------------------------------------------
 const S = { fast: false, target: null, pinned: false, lostAt: 0 };
 let sims = [];
@@ -1274,8 +1273,8 @@ function runwayLamps(r) {
   return out;
 }
 // Arrivals on both can be on their way at once. Each runway goes by its own last arrival, so they never take turns
-const RUNWAY_HOLD = 600;                    // stays lit this long after the last arrival, seconds of traffic.t
-const runwayOn = { 34: 0, 28: 0 }, landedAt = { 34: -RUNWAY_HOLD, 28: -RUNWAY_HOLD };
+const RUNWAY_HOLD = 600;                    // stays lit this long after the last arrival, seconds of flights.clock()
+const runwayOn = { 34: 0, 28: 0 }, landedAt = { 34: -Infinity, 28: -Infinity };
 // The runway this aircraft is landing on: lined up, close enough, low enough and not climbing
 function runwayFor(ac) {
   for (const [name, r] of Object.entries(RUNWAYS)) {
@@ -1285,9 +1284,15 @@ function runwayFor(ac) {
   }
   return null;
 }
-function stepRunways(dt) {
-  for (const ac of visible()) { const name = !ac.gone && runwayFor(ac); if (name) landedAt[name] = traffic.t; }
-  for (const name in runwayOn) runwayOn[name] = clamp(runwayOn[name] + (traffic.t - landedAt[name] < RUNWAY_HOLD ? dt : -dt) / 2, 0, 1);
+function darkRunways() { for (const name in landedAt) landedAt[name] = -Infinity; }
+function stepRunways(dt, now) {
+  const t = flights.clock(now);
+  for (const ac of visible()) {
+    const name = !ac.gone && runwayFor(ac); if (!name) continue;
+    if (flights.oneRunway) darkRunways();
+    landedAt[name] = t;
+  }
+  for (const name in runwayOn) runwayOn[name] = clamp(runwayOn[name] + (t - landedAt[name] < RUNWAY_HOLD ? dt : -dt) / 2, 0, 1);
 }
 
 // ---------- Simulated flights: x east, y north in nm from the tower, altitude ft, speed kt ----------
@@ -1352,6 +1357,7 @@ function firstFlights() {
   startSim('A20N', 'rwy34', 45); startSim('B77W', 'dep28', 70); startSim('A333', 'east28', 150);
   traffic.next = ENTRY_S;
 }
+function restartFlights() { sims = []; traffic.t = 0; traffic.last = {}; firstFlights(); }
 // A chosen flight starts at once. One that has only just entered the same route makes room for it.
 function addFlight(key, route) {
   for (const ac of sims) if (ac.route === route && ac.t < SAME_ROUTE_S) ac.gone = true;
@@ -1370,20 +1376,48 @@ function stepSim(ac, dt) {
   if (ac.t > ac.path.T - 1.5) ac.gone = true;
 }
 
-const visible = () => sims;
-const elevationOf = ac => elOf(ac.P);
-const shown = ac => inFront(ac.P);
-
-function stepAircraft(dt, now) {
-  if (!traffic.count) firstFlights();
-  traffic.t += dt * (S.fast ? 4 : 1);
-  if (traffic.t >= traffic.next && sims.filter(ac => !ac.gone).length < FLIGHTS) autoFlight();
+function moveSims(dt) {
   for (const ac of sims) {
     stepSim(ac, dt); setLamps(ac, dt);
     ac.fade = clamp(ac.fade + (ac.gone ? -dt / 2 : dt / 2), 0, 1);
   }
   sims = sims.filter(ac => !ac.gone || ac.fade);
-  stepRunways(dt);
+}
+function stepTraffic(dt) {
+  if (!traffic.count) firstFlights();
+  traffic.t += dt * (S.fast ? 4 : 1);
+  if (traffic.t >= traffic.next && sims.filter(ac => !ac.gone).length < FLIGHTS) autoFlight();
+  moveSims(dt);
+}
+
+// ---------- Where the flights come from ----------
+// A script loaded after this one can call useFlights() with another source. It needs the same members:
+//   list()        the aircraft to draw, made by newAircraft(); `name` replaces the name of the type
+//   step(dt, now) moves them, dt in seconds, now in milliseconds
+//   clock(now)    seconds, for how long the runway lights stay on
+//   caption(ac)   { cls, html }: the line below the type; html has to be escaped
+// and may have:
+//   short(ac)     the name in the list of aircraft in view. Without it there is no list
+//   status()      a message for the top bar
+//   title(ac)     the title of the page
+//   reminders()   what the menu button points out
+//   oneRunway     only the runway of the latest arrival is lit
+const simulation = {
+  list: () => sims, step: stepTraffic, clock: () => traffic.t,
+  caption: ac => ({ cls: ROUTES[ac.route].cls, html: `<b>${ROUTES[ac.route].label}</b>, simulated` }),
+  short: ac => ROUTES[ac.route].short,
+  reminders: () => S.fast ? ['4\u00d7 speed'] : [],
+};
+let flights = simulation;
+function useFlights(source) { flights = source; sims = []; S.target = null; S.pinned = false; darkRunways(); }
+
+const visible = () => flights.list();
+const elevationOf = ac => elOf(ac.P);
+const shown = ac => inFront(ac.P);
+
+function stepAircraft(dt, now) {
+  flights.step(dt, now);
+  stepRunways(dt, now);
   for (const ac of visible()) if (now - ac.trailAt > 1500) { ac.trailAt = now; ac.trail.push([azOf(ac.P), elevationOf(ac)]); if (ac.trail.length > 120) ac.trail.shift(); }
 }
 
@@ -1691,7 +1725,7 @@ const COMPASS = ['north', 'north-north-east', 'north-east', 'east-north-east', '
   'south', 'south-south-west', 'south-west', 'west-south-west', 'west', 'west-north-west', 'north-west', 'north-north-west'];
 const compass = az => COMPASS[Math.round(az / 22.5) % 16];
 const compassShort = az => compass(az).split('-').map(w => w[0].toUpperCase()).join('');
-const nameOf = ac => SHAPES[ac.key][1];
+const nameOf = ac => ac.name || SHAPES[ac.key][1];
 const altText = ft => ft >= 10000 ? 'FL' + String(Math.round(ft / 100)).padStart(3, '0') : (Math.round(ft / 50) * 50).toLocaleString('en') + ' ft';
 
 // Closest approach if it keeps flying straight on; '' when it is already leaving
@@ -1710,7 +1744,7 @@ function writeWords(tgt) {
   if (tgt && tgt.id !== typeShownFor) { typeShownFor = tgt.id; $('simType').value = tgt.key; }   // otherwise choosing the type already shown does nothing
   if (tgt) {
     const t = TYPE_BY_ID[timingOf(tgt.key)], az = azOf(tgt.P), el = Math.round(elevationOf(tgt));
-    const { cls, label } = ROUTES[tgt.route], line = `<b>${label}</b>, simulated`;
+    const { cls, html: line } = flights.caption(tgt);
     const trend = tgt.vr > 250 ? ' climbing' : tgt.vr < -250 ? ' descending' : '';
     const arrow = trend && ` <span role="img" aria-label="${trend.trim()}">${tgt.vr > 0 ? '\u2191' : '\u2193'}</span>`;
     const place = el < 0 ? `${-el}° below eye level` : `${el}° up`;
@@ -1724,8 +1758,8 @@ function writeWords(tgt) {
   if ($('timing').textContent !== timing) $('timing').textContent = timing;
   markMenu();
 
-  const list = visible().filter(ac => !ac.gone && shown(ac)).sort((a, b) => len(a.P) - len(b.P)).slice(0, 7);
-  const oh = list.length < 2 ? '' : list.map(ac => `<li><button type="button" data-id="${esc(ac.id)}" aria-pressed="${ac.id === S.target}"><b>${ROUTES[ac.route].short}</b> ${esc(nameOf(ac))}, ${(len(ac.P) / NM).toFixed(1)} nm</button></li>`).join('');
+  const list = !flights.short ? [] : visible().filter(ac => !ac.gone && shown(ac)).sort((a, b) => len(a.P) - len(b.P)).slice(0, 7);
+  const oh = list.length < 2 ? '' : list.map(ac => `<li><button type="button" data-id="${esc(ac.id)}" aria-pressed="${ac.id === S.target}"><b>${esc(flights.short(ac))}</b> ${esc(nameOf(ac))}, ${(len(ac.P) / NM).toFixed(1)} nm</button></li>`).join('');
   if (oh !== othersHTML) {
     const f = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.id;
     $('others').innerHTML = othersHTML = oh;
@@ -1733,9 +1767,10 @@ function writeWords(tgt) {
   }
 
   const msg = [land.state === 'loading' ? 'Loading the landscape' : land.state === 'failed' ? 'The landscape could not be loaded. Reload to try again.' : '',
+    flights.status ? flights.status() : '',
     expo.on ? `Exposing, ${Math.round((performance.now() - expo.since) / 1000)} s` : ''].filter(Boolean).join('. ');
   if ($('feed').textContent !== msg) $('feed').textContent = msg;
-  document.title = 'Loorenkopf tower view';
+  document.title = flights.title && tgt && flights.title(tgt) || 'Loorenkopf tower view';
 }
 
 // ---------------------------------------------------------------------------
@@ -1983,7 +2018,7 @@ function layout() {
   for (const m of MENU_ITEMS) if (phone.matches) m.slot.append(m.el); else m.place.after(m.el);
 }
 function markMenu() {   // the button lights up while something in the menu is easily forgotten
-  const on = [audio.on && 'sound', expo.on && 'long exposure', S.fast && '4\u00d7 speed'].filter(Boolean), label = on.length ? `Menu, on: ${on.join(', ')}` : 'Menu';
+  const on = [audio.on && 'sound', expo.on && 'long exposure', ...(flights.reminders ? flights.reminders() : [])].filter(Boolean), label = on.length ? `Menu, on: ${on.join(', ')}` : 'Menu';
   $('menuBtn').classList.toggle('lit', on.length > 0);
   if ($('menuBtn').getAttribute('aria-label') !== label) $('menuBtn').setAttribute('aria-label', label);
 }

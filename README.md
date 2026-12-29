@@ -14,6 +14,7 @@ npx wrangler deploy              # goes live
 | Path | Content |
 |---|---|
 | `public/index.html`, `public/tower.js` | The page |
+| `useFlights()` in `tower.js` | Lets a script loaded after it replace the simulated flights with its own |
 | `public/pictures/` | Rendered landscape: `manifest.json` names the dated folder in use |
 | `public/models/` | Aircraft models, converted |
 | `public/settings/` | Flash timings and lamp positions of each type |

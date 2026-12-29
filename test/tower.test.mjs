@@ -75,3 +75,14 @@ test('the page asks no other server for anything, except for the scripts of Clou
   assert.doesNotMatch(readFileSync(at('index.html'), 'utf8'), /(src|<link[^>]*href)="https?:/);
   for (const [host] of readFileSync(at('_headers'), 'utf8').matchAll(/https?:[^\s;]+/g)) assert.match(host, /^https:\/\/(static\.)?cloudflareinsights\.com$/);
 });
+
+test('another script can bring its own flights', () => {
+  const run = page();
+  run(`stepAircraft(0.1, 0);
+    const mine = { ac: newAircraft('x1', 'A320'), list: () => [mine.ac], step() { mine.ac.P = [0, 9000, 900]; setLamps(mine.ac, 0.1); }, clock: now => now / 1000, caption: () => ({ cls: '', html: 'mine' }) };
+    useFlights(mine); stepAircraft(0.1, 100); writeWords(mine.ac)`);
+  assert.equal(run('visible().map(ac => ac.id).join() + sims.length'), 'x10');
+  assert.equal(run('captionHTML.includes("mine") + othersHTML'), 'true');
+  run('useFlights(simulation); restartFlights(); stepAircraft(0.1, 200)');
+  assert.equal(run('visible().map(ac => ac.key).join()'), 'A20N,B77W,A333');
+});
