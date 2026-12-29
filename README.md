@@ -18,7 +18,7 @@ Live at [sky.pxl.ch](https://sky.pxl.ch) (also at `tower.pxl.ch`, the first name
 
 ## Quick start
 
-Needs Node.js, and a browser with WebGL 2.
+Needs Node.js 22.19 or newer, and a browser with WebGL 2.
 
 ```bash
 npm ci          # once: installs the locked wrangler version
@@ -226,7 +226,7 @@ A new type also needs an entry in `public/settings/aircraft.json`.
 
 ## Deploy
 
-The site runs on Cloudflare Workers static assets, without Worker code. Any other host for static files works too, but `_headers` is specific to Cloudflare. For your own copy, change the addresses in `wrangler.jsonc` first.
+The site runs on Cloudflare Workers static assets, without Worker code. Any other host for static files works too, but `_headers` is specific to Cloudflare. For your own copy, change the addresses in `wrangler.jsonc` first. [`AGENTS.md`](AGENTS.md) has the steps in detail, also for coding agents.
 
 ```bash
 npm ci
