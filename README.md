@@ -46,5 +46,8 @@ New pictures: copy the new dated folder (without `preview/`) from `~/tower-cache
 
 ## Sources and licences
 
+Copyright (C) 2026 realpxl. The code in this repo is free software under the GNU General Public License, version 2 only (`LICENSE`), without any warranty. These parts come from others and keep their own terms:
+
 - **Aircraft models** (`models/`, `public/models/`): [Flightradar24/fr24-3d-models](https://github.com/Flightradar24/fr24-3d-models), made from FlightGear models, GPL 2 (`public/models/LICENSE`). Changed: real size, one direction, fewer triangles, no textures.
 - **Landscape:** made from data by swisstopo, the City of Zurich and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). `lamps.json` and the runway lamps in `tower.js` (`RUNWAYS`) contain data derived from OpenStreetMap and are available under the ODbL. Lamp brightness and many lamps outside the city are invented.
+- **Font** (`public/fonts/`): Archivo, SIL Open Font License (`public/fonts/OFL.txt`).
