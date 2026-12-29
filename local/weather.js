@@ -6,7 +6,7 @@ const wx = { layers: [], fog: 0, cover: 0, wind: [0, 0], fall: null };   // laye
 let weatherText = '';
 
 const GLSL_WX = `
-uniform vec2 uWxL[3]; uniform vec2 uWxAt; uniform float uWxFog, uWxDull;
+uniform vec2 uWxL[3]; uniform vec2 uWxAt; uniform float uWxFog, uWxDull, uWxSee;
 float wxH(vec2 p){ vec3 q=fract(vec3(p.xyx)*.1031); q+=dot(q,q.yzx+33.33); return fract((q.x+q.y)*q.z); }
 float wxN(vec2 p){ vec2 i=floor(p), f=p-i; f=f*f*(3.-2.*f);
   return mix(mix(wxH(i),wxH(i+vec2(1,0)),f.x),mix(wxH(i+vec2(0,1)),wxH(i+vec2(1,1)),f.x),f.y); }
@@ -48,7 +48,7 @@ function patchShaders() {
     // Clouds and fog also hide aircraft and lamps behind them
     for (const [name, part] of [['light', 0], ['beam', 1], ['mesh', 1], ['land', 1]]) {
       swap(name, part, 'float openAt(vec3 d,float r){', GLSL_WX + '\nfloat openLand(vec3 d,float r){');
-      swap(name, part, 'float waterAt(vec2 p){', 'float openAt(vec3 d,float r){ return openLand(d,r)*(1.-wxClouds(d,r).x); }\nfloat waterAt(vec2 p){');
+      swap(name, part, 'float waterAt(vec2 p){', 'float openAt(vec3 d,float r){ return openLand(d,r)*(uWxSee>.5?1.:1.-wxClouds(d,r).x); }\nfloat waterAt(vec2 p){');
     }
     swap('mesh', 1, 'void main(){', GLSL_WX_COLOR + '\nvoid main(){');
     swap('mesh', 1, 'hazeColor(normalize(vW))*(1.-uT)', 'mix(hazeColor(normalize(vW)),wxGrey(normalize(vW)),uWxDull)*(1.-uT)');
@@ -82,7 +82,9 @@ function patchShaders() {
 const started = Date.now(), clearAir = { day: DAY_LIGHT.hazeKm, dusk: PICTURE_LIGHT.hazeKm.dusk, night: PICTURE_LIGHT.hazeKm.night };
 const weatherOK = !!gl && patchShaders();
 if (weatherOK) {
-  const camera = camUniforms, sky = skyState;
+  const camera = camUniforms, sky = skyState, mesh = drawMesh;
+  let drawn = null;   // its lamps are drawn right after it
+  drawMesh = (ac, ...rest) => { drawn = ac; mesh(ac, ...rest); };
   camUniforms = u => {   // every program that shows weather calls this one
     camera(u);
     if (!u.uWxL) return;
@@ -90,6 +92,7 @@ if (weatherOK) {
     const s = (Date.now() - started) / 1000;
     gl.uniform2fv(u.uWxL, l); gl.uniform2f(u.uWxAt, wx.wind[0] * s, wx.wind[1] * s);
     gl.uniform1f(u.uWxFog, wx.fog); gl.uniform1f(u.uWxDull, wx.cover);
+    gl.uniform1f(u.uWxSee, drawn && drawn.id === S.target ? 1 : 0);   // clouds do not hide the chosen aircraft
   };
   let seen = null;
   skyState = (now, force) => {

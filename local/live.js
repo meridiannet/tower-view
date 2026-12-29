@@ -37,9 +37,41 @@ function takeIn(list, age) {
   }
 }
 
+// Where they are going, next to the aircraft in the sky. The chosen one also gets a ring and an arrow in its direction of flight
+let chosen = null;
+const labels = drawLabels;
+drawLabels = tgt => {
+  labels(tgt);
+  octx.font = FONT; octx.textAlign = 'center'; octx.shadowColor = '#04070d';
+  for (const ac of visible()) {
+    const mine = ac === tgt, seen = shown(ac), p = (mine || seen) && screenOf(ac); if (!p) continue;
+    const size = Math.max(SHAPES[ac.key][2], SHAPES[ac.key][3]) / len(ac.P) / view.tanY * canvas.clientHeight / 4;
+    const r = routes[ac.callsign], y = p[1] + Math.max(24, size + 18), to = r ? `→ ${r.to.city}` : '';
+    octx.shadowBlur = 6;
+    if (!mine) { octx.fillStyle = 'rgba(255,220,168,0.9)'; if (to) octx.fillText(to, p[0], y + 16); continue; }
+    const ring = Math.max(16, size + 6), q = project(lin(ac.P, 1, velocityOf(ac), 5));
+    octx.fillStyle = octx.strokeStyle = '#ffdca8'; octx.lineWidth = 1.5; octx.setLineDash(seen ? [] : [4, 4]);
+    octx.beginPath(); octx.arc(p[0], p[1], ring, 0, 7); octx.stroke(); octx.setLineDash([]);
+    if (q) {
+      const dx = (q[0] + 1) / 2 * canvas.clientWidth - p[0], dy = (1 - q[1]) / 2 * canvas.clientHeight - p[1], n = Math.hypot(dx, dy);
+      if (n > 0.5) {
+        const ux = dx / n, uy = dy / n, x1 = p[0] + ux * (ring + 46), y1 = p[1] + uy * (ring + 46);
+        octx.beginPath(); octx.moveTo(p[0] + ux * (ring + 4), p[1] + uy * (ring + 4)); octx.lineTo(x1, y1);
+        octx.moveTo(x1 - ux * 9 - uy * 5, y1 - uy * 9 + ux * 5); octx.lineTo(x1, y1); octx.lineTo(x1 - ux * 9 + uy * 5, y1 - uy * 9 - ux * 5); octx.stroke();
+      }
+    }
+    octx.fillText(`${ac.callsign} ${to}${seen ? '' : ' (behind the landscape)'}`, p[0], p[1] + ring + 20);
+  }
+  octx.shadowBlur = 0;
+};
+
 useFlights({
   list: () => [...live.values()],
   step(dt, now) {
+    if (S.target && cam.mode === 'follow') {
+      if (S.pinned && S.target !== chosen) { chosen = S.target; cam.zoom = Math.max(cam.zoom, 1); }   // zoomed out it would only be a dot
+      if (!document.fullscreenElement) idleAt = Math.max(idleAt, now + 1000);             // keep the words on the screen
+    } else chosen = null;
     const k = 1 - Math.exp(-dt);   // glide to the new position instead of jumping
     for (const ac of live.values()) {
       if (now - ac.seenAt > 45000) ac.gone = true;
@@ -54,7 +86,7 @@ useFlights({
   clock: now => now / 1000,
   caption(ac) {
     const r = routes[ac.callsign], place = a => `${esc(a.city)} (${esc(a.code)})`;
-    return { cls: '', html: `<b>${esc(ac.callsign)}</b>${r ? ` ${place(r.from)} → ${place(r.to)}` : ''}` };
+    return { cls: '', html: `<b>${esc(ac.callsign)}</b>${r ? ` ${place(r.from)} → ${place(r.to)}` : ', destination not known'}` };
   },
   short(ac) {
     const r = routes[ac.callsign];
