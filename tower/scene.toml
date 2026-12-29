@@ -1,0 +1,62 @@
+# Settings for the tower panorama. Everything is relative to the tower.
+[viewpoint]
+lat = 47.369759
+lon = 8.598976
+eye_m = 726.6            # eye height above sea level
+
+[terrain]
+near_km = 15             # swissALTI3D 2 m and SWISSIMAGE 2 m
+mid_km = 45              # swissALTIRegio 10 m
+far_km = 110             # swissALTIRegio 40 m overview
+refraction = 0.87        # drop = refraction * d^2 / earth diameter
+buildings_km = 12
+
+[forest]
+instanced_km = 3         # single trees inside, raised canopy outside
+max_height_m = 15        # inside instanced_km, on purpose lower than in reality
+min_height_m = 9
+spacing_m = 5.8
+canopy_height_m = 24     # outside instanced_km
+garden_trees_km = 6
+clear_m = 7              # no trees this close to the tower
+
+[light.day]                # the page's Daytime button; morning sun, so city, lake and Uetliberg are lit from the front
+sun_azimuth = 125
+sun_elevation = 42.0
+haze_km = 45
+haze_light = [0.8, 0.88, 1.0]
+exposure = 1.4
+sky_exposure = 0.7
+
+[light.dusk]
+sun_azimuth = 298
+sun_elevation = 4.0
+haze_km = 30
+haze_light = [0.58, 0.68, 0.92]   # haze relative to the sky just above the horizon
+exposure = 5.0            # landscape
+sky_exposure = 1.8        # sky in the preview, and haze
+
+[light.night]
+haze_km = 40
+haze_light = [0.7, 0.7, 0.7]
+exposure = 11.0
+sky_exposure = 1.0
+
+[picture]
+top_deg = 10.0
+bottom_deg = -46.25
+tiles = 8
+
+[quality.draft]
+width = 4096
+height = 640
+samples = 96
+mesh_az = 6144
+mesh_rings = 1700
+
+[quality.final]
+width = 16384
+height = 2560
+samples = 192
+mesh_az = 6144
+mesh_rings = 3000

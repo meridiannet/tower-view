@@ -1146,7 +1146,7 @@ async function loadSettings() {
     read('aircraft.json').then(d => { fleet = d; geoCache = {}; meshCache = {}; modelsLoaded++; }).catch(e => console.warn('Aircraft settings: simple shapes,', e.message)),
   ]);
 }
-// Reads the glTF 2 files of tower/models.py and nothing more general: one mesh, one piece per part, no textures
+// Reads the glTF 2 files of models/models.py and nothing more general: one mesh, one piece per part, no textures
 const PART_NO = { body: 0, wing: 1, fin: 2, engine: 3, dark: 4, window: 6 };
 function readModel(buf) {
   const head = new DataView(buf); if (head.getUint32(0, true) !== 0x46546C67 || head.getUint32(4, true) !== 2) throw new Error('not a glTF 2 file');

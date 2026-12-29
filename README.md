@@ -20,11 +20,29 @@ npx wrangler deploy              # goes live
 | `public/settings/` | Flash timings and lamp positions of each type |
 | `public/fonts/` | Archivo, latin letters only, SIL Open Font License |
 | `public/_headers` | Security policy and caching |
+| `tower/` | Scripts that render the landscape, see below. `scene.toml` holds the viewpoint, light and sizes |
 | `models/` | Source files of the aircraft models and the scripts that convert them (Blender 5.3) |
 
 **To do before announcing the site:** remove `X-Robots-Tag` from `public/_headers`, and make this repo public. The page links here for the GPL sources of the models, and until then the link leads nowhere.
 
-New pictures: add the new dated folder, then replace `manifest.json` and remove the old folder. Files in dated folders are cached for a year, so never change one in place.
+## Render the landscape
+
+Needs a Mac with Blender 5.3 in `/Applications` and [uv](https://docs.astral.sh/uv/). The first run downloads about 2 GB of map data. All data and results stay in `~/tower-cache/`.
+
+```bash
+uv run tower/build.py all --quality draft     # about 2 min once the map data is there; final: about 25 min and 21 GB of memory
+uv run tower/build.py render --only day       # one light only, then pack
+uv run tower/build.py pack                    # only haze, brightness and tiles
+```
+
+| Step | What it does |
+|---|---|
+| `fetch` | Downloads terrain, houses, aerial pictures, roads and lamps |
+| `scene` | Prepares terrain, houses, forest and lamps |
+| `render` | Day, dusk, night and distance images in Blender |
+| `pack` | Haze, tiles, lamp list and `manifest.json`, in `~/tower-cache/out/` |
+
+New pictures: copy the new dated folder (without `preview/`) from `~/tower-cache/out/` to `public/pictures/`, then replace `manifest.json` there and remove the old folder. Files in dated folders are cached for a year, so never change one in place. `TOWER`, `PICTURE_LIGHT` and `DAY_LIGHT` in `tower.js` repeat values of `scene.toml`: change both.
 
 ## Sources and licences
 
