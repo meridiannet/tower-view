@@ -2,6 +2,8 @@
 
 The view from the Loorenkopf tower near Zurich in the browser: a rendered panorama by day, at dusk and at night, with aircraft on their way to and from Zurich Airport. Their strobes, beacons and landing lights flash with the timing of each aircraft type.
 
+[![An airliner with flashing strobes and a red beacon approaches the lit runway of Zurich Airport at dusk, above the lights of the city](docs/screenshot.jpg)](https://sky.pxl.ch)
+
 Live at [sky.pxl.ch](https://sky.pxl.ch) (also at `tower.pxl.ch`, the first name).
 
 **All flights on the public site are simulated.** You can run the page with real flights on your own computer, see [Real flights](#real-flights). That needs a small backend of your own, because the free flight data services cannot be used from a browser or from Cloudflare.
@@ -76,6 +78,7 @@ flowchart LR
 | `local/` | Small backend and script for real flights on your own computer, not part of the public site |
 | `tower/` | Scripts that render the landscape. `scene.toml` holds viewpoint, light and sizes |
 | `models/` | Sources of the aircraft models and the scripts that convert them |
+| `docs/` | The picture in this README |
 | `test/` | Tests, run with Node's own test runner |
 | `wrangler.jsonc` | Cloudflare configuration |
 
