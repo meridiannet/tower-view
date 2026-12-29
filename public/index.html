@@ -67,6 +67,7 @@
   .top b { font-size: 17px; font-weight: 600; }
   #feed { color: var(--text); }
   .group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  #lookGroup > #places { display: contents; }
 
   .bottom {
     position: fixed; z-index: 2; left: 0; right: 0; bottom: 0;
@@ -96,46 +97,54 @@
   .others button:hover, .others button[aria-pressed="true"] { color: var(--lamp); }
   .others b { font-weight: 600; color: var(--text); }
   #strip { width: 100%; height: var(--strip-h); display: block; pointer-events: auto; cursor: crosshair; }
-  /* Required by the data licences: never fades out with the controls */
-  #credit {
+  /* Required by the data licences: never fades out with the controls. On phones it is in the menu */
+  body > #credit {
     position: fixed; z-index: 3; left: calc(var(--pad) - 6px); max-width: calc(100% - 2 * var(--pad)); bottom: calc(7px + env(safe-area-inset-bottom));
     padding: 0 6px; border-radius: 3px; background: rgba(4, 7, 13, 0.45);
     font-size: 12px; line-height: 1.5; color: rgba(230, 238, 242, 0.9); text-shadow: 0 0 6px var(--night), 0 0 2px var(--night);
   }
-  #moreBtn { display: none; }
-
-  /* Phones: one row of places to look at; flights and view options wait behind the More button */
-  @media (max-width: 700px), (max-height: 500px) {
-    :root { --pad: 14px; --strip-h: 40px; }
-    body { font-size: 14px; }
-    button, select { padding: 0 11px; }
-    .top { gap: 8px; padding-bottom: 24px; }
-    .top b { font-size: 16px; }
-    #times { margin-left: auto; gap: 4px; }
-    #times button { padding: 0 6px; }   /* so that all four fit next to the title */
-    #flights { order: 1; width: 100%; max-width: 420px; }
-    #simType { width: 112px; }
-    #simRoute { flex: 1; min-width: 0; }
-    #flights::after { content: ''; width: 100%; order: 1; }   /* the two buttons go on the next row */
-    #flights button { order: 2; }
-    #feed { order: 2; }
-    #feed:empty { display: none; }
-    .bottom { gap: 8px; padding: 40px var(--pad) calc(64px + env(safe-area-inset-bottom)); }
-    .info { flex-direction: column; align-items: stretch; gap: 4px; }
-    .caption h1 { font-size: 26px; margin-bottom: 4px; }
-    .caption .flight { font-size: 15px; }
-    .caption .evidence { display: none; }
-    .others, #places { flex-flow: row nowrap; align-items: center; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
-    .others { gap: 16px; }
-    .others button { min-height: 40px; padding: 0; }
-    .others button, #places button { white-space: nowrap; flex-shrink: 0; }
-    .controls { flex-wrap: nowrap; gap: 6px; }
-    #places { min-width: 0; }
-    #moreBtn { display: block; order: 1; margin-left: auto; flex-shrink: 0; align-self: flex-end; }
-    #credit { font-size: 11px; line-height: 1.4; }
-    body:not(.more) .extra, body.more .info, body.more #places { display: none; }
+  /* Phones, upright or sideways: only the view, the flight and the strip. The script moves everything else into
+     #menu; until it has, what is still in its desktop place stays hidden. */
+  #menuBtn, #startCredit { display: none; }
+  #menuBtn svg { width: 20px; height: 20px; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  #menuBtn.lit { color: var(--lamp); border-color: rgba(255, 220, 168, 0.65); }
+  #menu {
+    position: fixed; z-index: 3; top: calc(max(10px, env(safe-area-inset-top)) + 52px); right: var(--pad);
+    width: min(340px, calc(100vw - 2 * var(--pad))); max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 62px - env(safe-area-inset-bottom));
+    overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 14px;
+    background: rgba(7, 13, 21, 0.98); border: 1px solid var(--line); border-radius: 3px;
   }
-  @media (max-height: 500px) { .bottom { padding-bottom: calc(40px + env(safe-area-inset-bottom)); } }
+  #menu h2 { font-size: 14px; font-weight: 500; color: var(--sub); margin: 12px 0 6px; }
+  #menu .slot, #menu .group { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  #menu .slot > *, #menu select { grid-column: 1 / -1; }
+  #menu #times { grid-template-columns: repeat(4, 1fr); }
+  #menu button, #menu select { width: 100%; padding: 0 8px; }
+  #menuInfo { font-size: 13px; line-height: 1.6; color: var(--sub); }
+  @media (max-width: 760px), (max-height: 500px) {
+    :root { --pad: max(14px, env(safe-area-inset-left), env(safe-area-inset-right)); --strip-h: 76px; }
+    body { font-size: 14px; }
+    button, select { min-height: 44px; }
+    .top > .group, #places:not(#menu *), #optGroup:not(#menu *), body > #credit, .others, .caption .evidence { display: none; }
+    .top { gap: 0 12px; min-height: 64px; align-content: center; padding: max(10px, env(safe-area-inset-top)) calc(var(--pad) + 56px) 10px var(--pad); }
+    .top b { font-size: 16px; }
+    #menuBtn { display: grid; place-items: center; position: absolute; top: max(10px, env(safe-area-inset-top)); right: var(--pad); width: 44px; padding: 0; }
+    .bottom { gap: 10px; padding: 40px var(--pad) calc(26px + env(safe-area-inset-bottom)); }
+    .caption h1 { font-size: 28px; margin-bottom: 4px; }
+    .caption .flight { font-size: 15px; }
+    .controls:has(#followBtn[aria-pressed="true"]) { display: none; }   /* only after looking away */
+    #startCredit {   /* OpenStreetMap: may go into a menu once it has been on screen for five seconds */
+      display: block; position: fixed; z-index: 2; left: var(--pad); right: var(--pad); bottom: calc(6px + env(safe-area-inset-bottom));
+      font-size: 11px; line-height: 1.4; color: rgba(230, 238, 242, 0.9); text-shadow: 0 0 6px var(--night), 0 0 2px var(--night);
+      pointer-events: none; transition: opacity 0.9s ease;
+    }
+    #startCredit.gone { opacity: 0; }
+  }
+  @media (max-height: 500px) {   /* sideways */
+    :root { --strip-h: 58px; }
+    #menu { width: min(480px, calc(100vw - 2 * var(--pad))); }
+    #menu #places { grid-template-columns: repeat(4, 1fr); }
+    #menu #optGroup { grid-template-columns: repeat(3, 1fr); }
+  }
   #nogl { position: fixed; inset: 0; z-index: 4; display: grid; place-items: center; padding: 30px; text-align: center; background: var(--night); }
 </style>
 </head>
@@ -145,7 +154,7 @@
 
 <div class="top chrome">
   <b>Loorenkopf tower</b>
-  <div class="group extra" id="flights" role="group" aria-label="Simulated flights">
+  <div class="group" id="flights" role="group" aria-label="Simulated flights">
     <select id="simType" aria-label="Aircraft type"></select>
     <select id="simRoute" aria-label="Route"></select>
     <button type="button" id="simAdd">Add flight</button>
@@ -158,6 +167,15 @@
     <button type="button" data-sun="-14" aria-pressed="false">Night</button>
   </div>
   <span id="feed" role="status"></span>
+  <button type="button" id="menuBtn" aria-label="Menu" aria-expanded="false" aria-controls="menu"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
+</div>
+
+<div id="menu" role="group" aria-label="Menu" hidden>
+  <h2>Look at</h2><div class="slot" id="menuLook"></div>
+  <h2>Time of day</h2><div class="slot" id="menuTime"></div>
+  <h2>Flights</h2><div class="slot" id="menuFlights"></div>
+  <h2>View</h2><div class="slot" id="menuView"></div>
+  <h2>Info</h2><div class="slot" id="menuInfo"><p id="timing"></p></div>
 </div>
 
 <div class="bottom chrome">
@@ -166,14 +184,16 @@
     <ul class="others" id="others" aria-label="Aircraft in view of the tower"></ul>
   </div>
   <div class="controls">
-    <div class="group" id="places" role="group" aria-label="Where to look">
+    <div class="group" id="lookGroup" role="group" aria-label="Where to look">
       <button type="button" id="followBtn" aria-pressed="false">Follow aircraft</button>
+      <div class="group" id="places">
       <button type="button" data-look="254,0,34">Uetliberg</button>
       <button type="button" data-look="217,-1,40">Lake</button>
       <button type="button" data-look="166,1.5,34">Mountains</button>
       <button type="button" data-look="338,-1,26">Airport</button>
+      </div>
     </div>
-    <div class="group extra" role="group" aria-label="View options">
+    <div class="group" id="optGroup" role="group" aria-label="View options">
       <button type="button" id="namesBtn" aria-pressed="false" title="Names of stars and planets (N)">Names</button>
       <button type="button" id="lampsBtn" aria-pressed="true" title="Street lamps and their reflections in the lake (T)">Street lamps</button>
       <button type="button" id="wavesBtn" aria-pressed="true" title="Waves on the lakes and twinkling stars. Off: calm water, steady stars, and the view is only redrawn when something moves, which saves power (W)">Waves</button>
@@ -182,7 +202,6 @@
       <button type="button" id="saveBtn" title="Save this view as a picture (S)">Save picture</button>
       <button type="button" id="fullBtn" aria-pressed="false">Full screen</button>
     </div>
-    <button type="button" id="moreBtn" aria-pressed="false" title="Flights and view options">More</button>
   </div>
   <canvas id="strip" aria-hidden="true"></canvas>
 </div>
@@ -190,6 +209,8 @@
 <div id="credit">All flights are simulated.
   Map data: <span id="mapCredit">swisstopo, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors (ODbL)</a>, City of Zurich</span>.
   Aircraft models: <a href="https://github.com/Flightradar24/fr24-3d-models" target="_blank" rel="noopener">Flightradar24</a> and FlightGear, simplified (<a href="/models/LICENSE" target="_blank" rel="noopener">GPL 2</a>, <a href="https://github.com/realpxl/tower-view" target="_blank" rel="noopener">sources</a>)</div>
+
+<div id="startCredit">Simulated flights. Map: swisstopo, © OpenStreetMap contributors</div>
 
 <div id="nogl" hidden>This page needs WebGL 2 to draw the view. Turn on hardware acceleration in your browser, then reload.</div>
 <script src="/tower.js"></script>

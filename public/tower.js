@@ -1689,6 +1689,7 @@ function draw(now) {
 const COMPASS = ['north', 'north-north-east', 'north-east', 'east-north-east', 'east', 'east-south-east', 'south-east', 'south-south-east',
   'south', 'south-south-west', 'south-west', 'west-south-west', 'west', 'west-north-west', 'north-west', 'north-north-west'];
 const compass = az => COMPASS[Math.round(az / 22.5) % 16];
+const compassShort = az => compass(az).split('-').map(w => w[0].toUpperCase()).join('');
 const nameOf = ac => SHAPES[ac.key][1];
 const altText = ft => ft >= 10000 ? 'FL' + String(Math.round(ft / 100)).padStart(3, '0') : (Math.round(ft / 50) * 50).toLocaleString('en') + ' ft';
 
@@ -1710,11 +1711,17 @@ function writeWords(tgt) {
     const t = TYPE_BY_ID[timingOf(tgt.key)], az = azOf(tgt.P), el = Math.round(elevationOf(tgt));
     const { cls, label } = ROUTES[tgt.route], line = `<b>${label}</b>, simulated`;
     const trend = tgt.vr > 250 ? ' climbing' : tgt.vr < -250 ? ' descending' : '';
+    const arrow = trend && ` <span role="img" aria-label="${trend.trim()}">${tgt.vr > 0 ? '\u2191' : '\u2193'}</span>`;
     const place = el < 0 ? `${-el}° below eye level` : `${el}° up`;
-    const where = `<div class="where">${tgt.down ? 'On the runway' : altText(tgt.alt) + trend}, ${(len(tgt.P) / NM).toFixed(1)} nm away, ${place} in the ${compass(az)}</div>` + (shown(tgt) ? passText(tgt) : '<div class="where">Out of sight behind the landscape</div>');
+    const facts = phone.matches ? `${tgt.down ? 'On the runway' : altText(tgt.alt) + arrow} · ${(len(tgt.P) / NM).toFixed(1)} nm · ${compassShort(az)}, ${el < 0 ? `${-el}° down` : `${el}° up`}`
+      : `${tgt.down ? 'On the runway' : altText(tgt.alt) + trend}, ${(len(tgt.P) / NM).toFixed(1)} nm away, ${place} in the ${compass(az)}`;
+    const where = `<div class="where">${facts}</div>` + (shown(tgt) ? passText(tgt) : '<div class="where">Out of sight behind the landscape</div>');
     html = `<h1>${esc(nameOf(tgt))}</h1><div class="flight ${cls}">${line}</div>${where}<div class="evidence">${STATUS_TEXT[t.status]}</div>`;
   }
   if (html !== captionHTML) $('caption').innerHTML = captionHTML = html;
+  const timing = tgt ? `${nameOf(tgt)}: ${STATUS_TEXT[TYPE_BY_ID[timingOf(tgt.key)].status].toLowerCase()}.` : '';
+  if ($('timing').textContent !== timing) $('timing').textContent = timing;
+  markMenu();
 
   const list = visible().filter(ac => !ac.gone && shown(ac)).sort((a, b) => len(a.P) - len(b.P)).slice(0, 7);
   const oh = list.length < 2 ? '' : list.map(ac => `<li><button type="button" data-id="${esc(ac.id)}" aria-pressed="${ac.id === S.target}"><b>${ROUTES[ac.route].short}</b> ${esc(nameOf(ac))}, ${(len(ac.P) / NM).toFixed(1)} nm</button></li>`).join('');
@@ -1808,7 +1815,7 @@ function drawStrip(tgt) {
     c.globalAlpha = 0.45 * ac.fade; c.strokeStyle = col; c.lineWidth = 1.2; c.beginPath(); let lx = null;
     for (const [az, el] of ac.trail) { const x = stripX(az, w); if (lx !== null && Math.abs(x - lx) < w / 3) c.lineTo(x, yOf(el)); else c.moveTo(x, yOf(el)); lx = x; }
     c.stroke(); c.globalAlpha = ac.fade * (shown(ac) ? 1 : 0.3); c.fillStyle = col;
-    c.beginPath(); c.arc(stripX(azOf(ac.P), w), yOf(elevationOf(ac)), ac === tgt ? 3.6 : 2.6, 0, 7); c.fill(); c.globalAlpha = 1;
+    c.beginPath(); c.arc(stripX(azOf(ac.P), w), yOf(elevationOf(ac)), (ac === tgt ? 3.6 : 2.6) * (phone.matches ? 1.5 : 1), 0, 7); c.fill(); c.globalAlpha = 1;
   }
 }
 
@@ -1823,7 +1830,7 @@ document.querySelectorAll('[data-look]').forEach(b => { b.onclick = () => lookAt
 $('others').onclick = e => { const b = e.target.closest('button'); if (b) follow(b.dataset.id); };
 strip.onclick = e => {
   const r = strip.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, base = r.height - 18;
-  let hit = null, bd = 16;
+  let hit = null, bd = phone.matches ? 26 : 16;
   for (const ac of visible()) { const d = Math.hypot(stripX(azOf(ac.P), r.width) - x, base - clamp(elevationOf(ac), 0, 90) / 90 * (base - 3) - y); if (d < bd) { bd = d; hit = ac; } }
   if (hit) follow(hit.id); else lookAt(x / r.width * 360, clamp((base - y) / (base - 3) * 90, 0, 85));
 };
@@ -1863,7 +1870,7 @@ $('simRoute').innerHTML = Object.entries(ROUTES).map(([k, r]) => `<option value=
 // A chosen type changes the followed aircraft at once, "Add flight" sends another one
 function setType(key) { const ac = sims.find(a => a.id === S.target); if (ac) { ac.key = key; ac.tailOf = SIM_TAIL[key]; } }
 $('simType').onchange = e => setType(e.target.value);
-$('simAdd').onclick = () => { follow(addFlight($('simType').value, $('simRoute').value).id); setMore(false); };
+$('simAdd').onclick = () => { follow(addFlight($('simType').value, $('simRoute').value).id); };
 $('simFast').onclick = () => { S.fast = !S.fast; pressed('simFast', S.fast); };
 
 // ---------- Time of day ----------
@@ -1878,8 +1885,6 @@ $('times').onclick = e => { const b = e.target.closest('button'); if (b) setSun(
 setSun(forcedSun);
 
 // ---------- View options ----------
-function setMore(on) { document.body.classList.toggle('more', on); pressed('moreBtn', on); }   // narrow screens only
-$('moreBtn').onclick = () => setMore(!document.body.classList.contains('more'));
 function setNames(on) { namesOn = on; pressed('namesBtn', on); }
 function setStreetLamps(on) { streetLamps = on; pressed('lampsBtn', on); dropExposure(); }
 function setWaves(on) { waves = on; pressed('wavesBtn', on); dropExposure(); }
@@ -1953,6 +1958,40 @@ addEventListener('keydown', e => {
   const k = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (k) { e.preventDefault(); k(); }
 });
 
+// ---------- Phone layout ----------
+// The same elements in both layouts: on a phone they move into the menu, otherwise back.
+const phone = matchMedia('(max-width: 760px), (max-height: 500px)');   // as in the style sheet
+const MENU_ITEMS = [['places', 'menuLook'], ['times', 'menuTime'], ['flights', 'menuFlights'], ['optGroup', 'menuView'], ['credit', 'menuInfo']].map(([id, slot]) => {
+  const el = $(id), place = document.createComment(id); el.before(place); return { el, place, slot: $(slot) };
+});
+function openMenu(open) { $('menu').hidden = !open; $('menu').scrollTop = 0; $('menuBtn').setAttribute('aria-expanded', String(open)); }
+function layout() {
+  openMenu(false);
+  for (const m of MENU_ITEMS) if (phone.matches) m.slot.append(m.el); else m.place.after(m.el);
+}
+function markMenu() {   // the button lights up while something in the menu is easily forgotten
+  const on = [audio.on && 'sound', expo.on && 'long exposure', S.fast && '4\u00d7 speed'].filter(Boolean), label = on.length ? `Menu, on: ${on.join(', ')}` : 'Menu';
+  $('menuBtn').classList.toggle('lit', on.length > 0);
+  if ($('menuBtn').getAttribute('aria-label') !== label) $('menuBtn').setAttribute('aria-label', label);
+}
+$('menuBtn').onclick = () => openMenu($('menu').hidden);
+$('menu').addEventListener('click', e => {   // what changes the view closes the menu, switches keep it open
+  if (!e.target.closest('#places button, #times button, #saveBtn, #simAdd')) return;
+  openMenu(false); if (e.detail === 0) $('menuBtn').focus();
+});
+let dropClick = false;
+addEventListener('pointerdown', e => {   // a tap outside only closes the menu
+  dropClick = false;
+  if ($('menu').hidden || e.target.closest('#menu, #menuBtn')) return;
+  dropClick = true; openMenu(false); wake(); e.stopPropagation();
+}, true);
+addEventListener('click', e => { if (dropClick && e.detail) { e.stopPropagation(); e.preventDefault(); } dropClick = false; }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('menu').hidden) { openMenu(false); $('menuBtn').focus(); } });
+phone.addEventListener('change', layout);
+layout();
+// The short credit line stays for six seconds once the landscape is there; the full text is in the menu
+function endStartCredit() { if (land.state === 'loading') setTimeout(endStartCredit, 500); else setTimeout(() => $('startCredit').classList.add('gone'), 6000); }
+
 // Controls fade out when nothing is touched, so only the view is left
 let idleAt = 0;
 const wake = () => { idleAt = performance.now() + 6000; document.body.classList.remove('idle'); };
@@ -2003,13 +2042,13 @@ function frame(now) {
   const tgt = stepCamera(dt, now);
   if (!gl.isContextLost() && needsDrawing(now)) { draw(now); lastDraw = { t: now, f: [...cam.f], fov: cam.fov, key: stillKey(now) }; if (snap) savePicture(); }
   stepSound();
-  const idle = now > idleAt && !document.querySelector('.chrome :focus-visible');
+  const idle = now > idleAt && $('menu').hidden && !document.querySelector('.chrome :focus-visible');
   document.body.classList.toggle('idle', idle);
   if (!idle) { drawLabels(tgt); drawStrip(tgt); }
   if (now - lastWords > 400) { lastWords = now; writeWords(tgt); }
 }
 if (gl) {
-  initGL(); loadLand(); loadSettings();
+  initGL(); loadLand(); loadSettings(); endStartCredit();
   canvas.addEventListener('webglcontextlost', e => e.preventDefault());
   canvas.addEventListener('webglcontextrestored', () => { initGL(); loadLand(); });
   document.addEventListener('visibilitychange', () => { if (audio.on) document.hidden ? audio.ctx.suspend() : audio.ctx.resume(); if (!document.hidden) { lastFrame = performance.now(); } });

@@ -9,7 +9,7 @@ const at = f => new URL('../public/' + f, import.meta.url), json = f => JSON.par
 // The page's own script, with a page that does nothing and no graphics
 function page() {
   const nothing = new Proxy(function () {}, { get: (o, k) => k === Symbol.toPrimitive ? () => 0 : k === Symbol.iterator ? () => [][Symbol.iterator]() : k === 'getContext' ? id => id === '2d' ? nothing : null : nothing, set: () => true, apply: () => nothing, construct: () => nothing });
-  const ctx = vm.createContext({ document: nothing, window: nothing, location: { search: '' }, matchMedia: () => ({ matches: false }), addEventListener() {}, requestAnimationFrame() {}, performance, console, URLSearchParams });
+  const ctx = vm.createContext({ document: nothing, window: nothing, location: { search: '' }, matchMedia: () => ({ matches: false, addEventListener() {} }), addEventListener() {}, requestAnimationFrame() {}, performance, console, URLSearchParams });
   vm.runInContext(readFileSync(at('tower.js'), 'utf8'), ctx);
   return code => vm.runInContext(code, ctx);
 }
@@ -59,6 +59,12 @@ test('every file named in the manifest and the settings is there', () => {
   const m = json('pictures/manifest.json'), types = json('settings/aircraft.json').types;
   for (const f of [...m.day, ...m.dusk, ...m.night, m.distance.file, m.lamps]) assert.ok(existsSync(at('pictures/' + f)), f);
   for (const t of Object.values(types)) if (t.model) assert.ok(existsSync(at(`models/${t.model}.glb`)), t.model);
+});
+
+test('every element the script asks for is on the page', () => {
+  const html = readFileSync(at('index.html'), 'utf8'), js = readFileSync(at('tower.js'), 'utf8');
+  const menu = [...js.match(/MENU_ITEMS = \[(.*?)\]\.map/)[1].matchAll(/'(\w+)'/g)], ids = [...js.matchAll(/\$\('(\w+)'\)/g), ...menu].map(m => m[1]);
+  for (const id of new Set(ids)) assert.ok(html.includes(`id="${id}"`), id);
 });
 
 test('nothing is loaded from the private site', () => {
