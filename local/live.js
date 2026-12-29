@@ -2,6 +2,7 @@
 // Loaded after tower.js and in the same scope: do not declare a name that tower.js already uses.
 const live = new Map();   // Mode S address -> aircraft
 let feedText = 'Looking for aircraft';
+let routes = {};          // callsign -> usual route { from, to }, each with code and city
 
 // ICAO type code to a model. Types without one get a simple shape by ADS-B category
 const BY_CATEGORY = { A1: '~light', A2: '~jet', A4: '~heavy', A5: '~heavy', A7: '~heli' };
@@ -51,9 +52,15 @@ useFlights({
     }
   },
   clock: now => now / 1000,
-  caption: ac => ({ cls: '', html: `<b>${esc(ac.callsign)}</b>` }),
-  short: ac => ac.callsign,
-  status: () => feedText,
+  caption(ac) {
+    const r = routes[ac.callsign], place = a => `${esc(a.city)} (${esc(a.code)})`;
+    return { cls: '', html: `<b>${esc(ac.callsign)}</b>${r ? ` ${place(r.from)} → ${place(r.to)}` : ''}` };
+  },
+  short(ac) {
+    const r = routes[ac.callsign];
+    return r ? `${ac.callsign} ${r.from.code}→${r.to.code}` : ac.callsign;
+  },
+  status: () => feedText || weatherText,
   oneRunway: true,
 });
 
@@ -63,9 +70,10 @@ async function poll() {
   try {
     const d = await (await fetch('/api/flights', { cache: 'no-store' })).json();
     // Both services want to be named, with a link
-    $('flightCredit').innerHTML = `Flight data: <a href="https://${esc(d.source)}" target="_blank" rel="noopener">${esc(d.source)}</a>.`;
+    $('flightCredit').innerHTML = `Flight data: <a href="https://${esc(d.source)}" target="_blank" rel="noopener">${esc(d.source)}</a>, routes: <a href="https://www.adsbdb.com" target="_blank" rel="noopener">adsbdb.com</a>, weather: <a href="https://aviationweather.gov" target="_blank" rel="noopener">aviationweather.gov</a>.`;
     $('startFlightCredit').textContent = `Flights: ${d.source}.`;
     if (d.error) throw new Error(d.error);
+    routes = d.routes || {};
     takeIn(d.ac, d.age);
     feedText = '';
   } catch (e) { console.error('Flights:', e); feedText = 'No live data, retrying'; }
