@@ -28,6 +28,7 @@ ROUTE_URL = "https://api.adsbdb.com/v0/callsign/"
 AIRLINE = re.compile(r"[A-Z]{3}[0-9][A-Z0-9]{0,4}")  # SWR40, but not a registration such as HBKVP
 routes = {}  # callsign -> route, or None when it is unknown. Only in memory: the data may not be copied
 wanted = []  # callsigns to look up, nearest aircraft first
+failed = {}  # callsign -> when its last lookup failed
 
 lock = threading.Lock()
 cache = {"ac": [], "at": 0.0, "next": 0.0, "error": "no data yet"}
@@ -61,11 +62,12 @@ def fits(ac, route):
 
 
 def look_up_routes():
-    """Runs in the background: one request per second at most, and each callsign only once."""
+    """Runs in the background: one request per second at most, and each callsign only once.
+    One that failed goes to the end of the queue, so that it does not hold up the others."""
     global wanted
     while True:
         time.sleep(1)
-        name = next((c for c in wanted if c not in routes), None)
+        name = min((c for c in wanted if c not in routes), key=lambda c: failed.get(c, 0.0), default=None)
         if not name:
             continue
         try:
@@ -80,7 +82,8 @@ def look_up_routes():
                 routes[name] = None
                 print(f"adsbdb.com: unexpected answer for {name}")
             else:
-                print(f"adsbdb.com: {e}, next try in 60 s")
+                failed[name] = time.monotonic()
+                print(f"adsbdb.com: {name}: {e}, next try in 60 s")
                 time.sleep(60)
 
 

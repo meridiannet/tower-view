@@ -38,7 +38,6 @@ function takeIn(list, age) {
 }
 
 // Where they are going, next to the aircraft in the sky. The chosen one also gets a ring and an arrow in its direction of flight
-let chosen = null;
 const labels = drawLabels;
 drawLabels = tgt => {
   labels(tgt);
@@ -68,10 +67,7 @@ drawLabels = tgt => {
 useFlights({
   list: () => [...live.values()],
   step(dt, now) {
-    if (S.target && cam.mode === 'follow') {
-      if (S.pinned && S.target !== chosen) { chosen = S.target; cam.zoom = Math.max(cam.zoom, 1); }   // zoomed out it would only be a dot
-      if (!document.fullscreenElement) idleAt = Math.max(idleAt, now + 1000);             // keep the words on the screen
-    } else chosen = null;
+    if (S.target && cam.mode === 'follow' && !document.fullscreenElement) idleAt = Math.max(idleAt, now + 1000);   // keep the words on the screen
     const k = 1 - Math.exp(-dt);   // glide to the new position instead of jumping
     for (const ac of live.values()) {
       if (now - ac.seenAt > 45000) ac.gone = true;

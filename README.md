@@ -173,7 +173,7 @@ If you have a key for adsb.lol, put it into the environment variable `ADSB_LOL_K
 
 ### Routes and weather
 
-**Routes** come from [adsbdb.com](https://www.adsbdb.com), looked up by callsign: each one once, at most one per second, kept in memory only. It is the usual route of that callsign, not the flight plan. Routes that do not fit the position of the aircraft are not shown. Private aircraft have none. The route data [may not be copied or put into other databases](https://github.com/mrjackwills/adsbdb#readme).
+**Routes** come from [adsbdb.com](https://www.adsbdb.com), looked up by callsign: each one once, at most one per second, kept in memory only. It is the usual route of that callsign, not the flight plan. Routes that do not fit the position of the aircraft are not shown. Private aircraft have none. The route data [may not be copied, published or put into other databases](https://github.com/mrjackwills/adsbdb#readme).
 
 **Weather** comes from the report (METAR) of Zurich airport, by way of [aviationweather.gov](https://aviationweather.gov/data/api/), asked for every 10 minutes at most. Amount and height of the clouds, wind, visibility, rain and snow are as reported. The shapes of the clouds are made up. The landscape stays the rendered picture, so there is no snow on the ground.
 
@@ -187,7 +187,7 @@ If you have a key for adsb.lol, put it into the environment variable `ADSB_LOL_K
 
 ### Keep it private
 
-`server.py` only listens on `127.0.0.1`, so no other device can reach it. If it runs on a home server, open a tunnel with `ssh -L 8080:127.0.0.1:8080 you@server` and then http://127.0.0.1:8080 on your computer. adsb.fi allows personal use only: do not put its data on a public site. If you want to reach your backend from elsewhere, put a login in front of it. And keep the name and link of the service on the page, `live.js` sets both.
+`server.py` only listens on `127.0.0.1`, so no other device can reach it. If it runs on a home server, open a tunnel with `ssh -L 8080:127.0.0.1:8080 you@server` and then http://127.0.0.1:8080 on your computer. adsb.fi allows personal use only: do not put its data on a public site. The routes from adsbdb.com may not be published either, whichever service the positions come from. If you want to reach your backend from elsewhere, put a login in front of it. And keep the name and link of the service on the page, `live.js` sets both.
 
 ### Write your own feed
 

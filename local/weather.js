@@ -117,7 +117,10 @@ function readMetar(raw) {
     wind: wind && wind[1] !== 'VRB' ? { from: +wind[1], kt: +wind[2] } : null,
     fall: falls && { snow: /S[NG]/.test(falls[2]), strength: { '-': 0.35, '': 0.7, '+': 1 }[falls[1]] * (falls[2] === 'DZ' ? 0.5 : 1) } };
 }
+let lastReport = null;
 function setWeather(raw, time) {
+  if (raw === lastReport) return;   // nothing new, so a running long exposure goes on
+  lastReport = raw;
   const r = readMetar(raw);
   let vis = r.vis, inCloud = false;
   wx.layers = [];
@@ -126,7 +129,8 @@ function setWeather(raw, time) {
     if (up > 30) wx.layers.push([up, SHARE[c.kind]]);
     else if (SHARE[c.kind] > 0.5) inCloud = true;   // the cloud base is below the tower
   }
-  wx.layers = wx.layers.slice(0, 3);
+  // The shader has room for three: keep those that cover most, lowest first
+  wx.layers = wx.layers.sort((a, b) => b[1] - a[1]).slice(0, 3).sort((a, b) => a[0] - b[0]);
   if (inCloud) vis = Math.min(vis, 200);
   wx.fog = vis >= 9999 ? 0 : Math.max(0, 3 / vis - 1 / 30000);
   wx.cover = Math.max(1 - wx.layers.reduce((k, l) => k * (1 - l[1]), 1), smooth(5000, 1500, vis));
