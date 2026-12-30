@@ -45,9 +45,9 @@ Any other host for static files works too: publish `public/` as the root of a do
 
 ## Real flights
 
-The public site shows simulated flights only. `python3 local/server.py` shows real ones on `http://127.0.0.1:8080`, on the user's own computer.
+The public site shows simulated flights only. Real ones need `python3 local/server.py` on the user's own computer or home server, so that the requests come from their own internet connection. It answers on `http://127.0.0.1:8080`, on that machine only.
 
-- Never deploy `local/` or put data from adsb.fi on a public site: its terms allow personal use only.
+- Installing `local/` on the user's own computer or home server is fine. Never put it, or data from adsb.fi, on a public site: its terms allow personal use only.
 - Do not move the requests into the page or a Worker: neither service allows requests from a browser, adsb.fi blocks Cloudflare, and adsb.lol's daily limit is used up there.
 - Do not lower the waiting times in `server.py`. Refused requests count towards the limit.
 

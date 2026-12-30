@@ -75,7 +75,7 @@ flowchart LR
 | `public/settings/light-timings.json` | Flash timing of each aircraft family |
 | `public/fonts/` | Archivo, latin letters only |
 | `public/_headers` | Security policy and caching on Cloudflare |
-| `local/` | Small backend and script for real flights on your own computer, not part of the public site |
+| `local/` | Small backend and script for real flights on your own computer or home server, not part of the public site |
 | `tower/` | Scripts that render the landscape. `scene.toml` holds viewpoint, light and sizes |
 | `models/` | Sources of the aircraft models and the scripts that convert them |
 | `docs/` | The picture in this README |
@@ -126,7 +126,7 @@ The built-in source is the object `simulation` in the same file.
 
 ## Real flights
 
-Two community services offer free positions in the same JSON format: [adsb.fi](https://adsb.fi) and [adsb.lol](https://adsb.lol). **You need a private backend on your own computer or home server to use them here.** Adding a `fetch()` to `tower.js` does not work, and neither does a Cloudflare Worker:
+Two community services offer free positions in the same JSON format: [adsb.fi](https://adsb.fi) and [adsb.lol](https://adsb.lol). **You need a private backend on your own computer or home server, so that the requests come from your own internet connection.** Adding a `fetch()` to `tower.js` does not work, and neither does a Cloudflare Worker:
 
 | | adsb.fi | adsb.lol |
 |---|---|---|
@@ -138,7 +138,7 @@ Two community services offer free positions in the same JSON format: [adsb.fi](h
 | Terms | Personal, non-commercial use only. Name and link required | Data under the ODbL 1.0 |
 | Documentation | [adsbfi/opendata](https://github.com/adsbfi/opendata) | [API and limits](https://www.adsb.lol/docs/open-data/api/) |
 
-Tested in December 2026. Limits and terms change, so read theirs before you start. adsb.lol with a key from a Worker is untested.
+Tested in December 2026. Limits and terms change, so read theirs before you start. adsb.lol with a key from a Worker is untested. So are other cloud servers.
 
 ```mermaid
 flowchart LR
@@ -180,7 +180,7 @@ If you have a key for adsb.lol, put it into the environment variable `ADSB_LOL_K
 
 ### Keep it private
 
-`server.py` only listens on `127.0.0.1`, so nobody else can reach it. adsb.fi allows personal use only: do not put its data on a public site. If you want to reach your backend from elsewhere, put a login in front of it. And keep the name and link of the service on the page, `live.js` sets both.
+`server.py` only listens on `127.0.0.1`, so no other device can reach it. If it runs on a home server, open a tunnel with `ssh -L 8080:127.0.0.1:8080 you@server` and then http://127.0.0.1:8080 on your computer. adsb.fi allows personal use only: do not put its data on a public site. If you want to reach your backend from elsewhere, put a login in front of it. And keep the name and link of the service on the page, `live.js` sets both.
 
 ### Write your own feed
 
